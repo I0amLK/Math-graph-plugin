@@ -1,226 +1,217 @@
-# Math-graph-plugin · Obsidian 节点关系图
+# Math Graph Plugin for Obsidian
 
-简体中文 · [English](README.en.md)
+English · [简体中文](README.zh-CN.md)
 
-我们要在 Obsidian 里做一棵虚构的家谱。以小禾为中心打开图谱，第一层看到爸爸和妈妈，第二层沿着爸爸看到他的父母，也就是小禾的爷爷和奶奶。点谁，就能读到谁的小节。
+Open a graph for one result, follow its dependencies, and click any node to read the section it came from. The graph can distinguish direct prerequisites from related material even when several nodes live in the same Markdown note. You do not need a separate index note.
 
-整个例子只用一篇笔记。我们先给三代人设不同的类型和颜色，再用连线标明谁是谁的父母。
+This walkthrough uses a fictional family tree. Start with Xiaohe: one level shows Dad and Mom; two levels reach Dad’s parents, Grandpa and Grandma. All five people live in a single Obsidian note. You will give each generation a color, then record the relationships explicitly.
 
-## 1. 安装
+## 1. Install manually
 
-1. 从 [GitHub 仓库](https://github.com/I0amLK/Math-graph-plugin)下载代码并解压。只需要同一版本的 `main.js`、`manifest.json`、`styles.css` 三个文件，不需要 Node.js 或编译。
-2. 把三个文件放进目标 Obsidian 库的 `.obsidian/plugins/math-dependency-prototype/`。如果库使用自定义配置目录，把 `.obsidian` 换成对应目录。
-3. 打开 Obsidian，在 **设置 → 第三方插件** 启用 **Math Dependency Prototype**。更新时替换三个文件，必要时重启 Obsidian。见 [Obsidian 插件安装说明](https://docs.obsidian.md/plugins/build)。
+1. Download and extract the code from the [GitHub repository](https://github.com/I0amLK/Math-graph-plugin). Use `main.js`, `manifest.json`, and `styles.css` from the same version. No Node.js or build step is required.
+2. Copy these three files into `.obsidian/plugins/math-dependency-prototype/` in your vault. If you use a custom configuration folder, substitute it for `.obsidian`.
+3. In Obsidian, open **Settings → Community plugins** and enable **Math Dependency Prototype**. To update a manual installation, replace all three files together and restart Obsidian if needed. See [Obsidian’s plugin setup guide](https://docs.obsidian.md/plugins/build).
 
-插件声明的最低 Obsidian 版本是 **1.5.0**。
+The plugin manifest declares **Obsidian 1.5.0** as its minimum version. This guide describes **plugin version 0.7.11** and manual installation.
 
-> **先看版本。** 类型和关系名称设置需要 **0.7.5 或更新版本**。如果仍用 [0.7.2](https://github.com/I0amLK/Math-graph-plugin/tree/128dce654171a7b328d2cdddc8ea6d7dc181db67)，插件设置页只有「论文关系图谱 → 查看关系图」；跳过第 2、6 节，在第 3 节的同一个示例里删掉所有 `kind:` 行即可。
+> **Older builds:** Custom node types and connection names require 0.7.5 or later. For the [0.7.2 repository snapshot](https://github.com/I0amLK/Math-graph-plugin/tree/128dce654171a7b328d2cdddc8ea6d7dc181db67), skip custom types and settings below and remove all five `kind:` lines from the example. The old settings page only has a graph preview.
 
-## 2. 先在设置里定义节点类型
+## 2. Set up node types
 
-打开 **设置 → Math Dependency Prototype**，在 **显示预设** 选择 **通用（不按标题归类）**。接着进入 **节点类型 → 管理类型 → 添加类型**，把下面三种类型逐条填入并保存：
+In **Settings → Math Dependency Prototype**, set **Interface language** (**界面语言**) to **English**. Choose **General (no inference from headings)** under **Display preset**. Then select **Node types → Manage types → Custom types → Add type** and save these three entries:
 
-| 用在哪些节点 | 类型键 | 显示名称 | 颜色 |
+| Nodes | Type key | Display name | Color |
 | --- | --- | --- | --- |
-| 小禾 | `child` | 子女 | `#2563EB` |
-| 爸爸、妈妈 | `parent` | 父母 | `#0F766E` |
-| 爷爷、奶奶 | `grandparent` | 祖父母 | `#B45309` |
+| Xiaohe | `child` | Child | `#2563EB` |
+| Dad and Mom | `parent` | Parent | `#0F766E` |
+| Grandpa and Grandma | `grandparent` | Grandparent | `#B45309` |
 
-设置里的**类型键**对应笔记里的 `kind`。例如爸爸和妈妈都写 `kind: parent`，两人就使用「父母」这类的配色。类型只控制图上的分类、配色和图例，不会自动连线，也不用把笔记标题改成「父母」。
+A type key is the value you put in `kind`. For example, `kind: parent` gives both Dad and Mom the **Parent** label and color. Types affect appearance and filtering. They do not create relationships or require renaming note headings.
 
-各项预设、编辑和恢复按钮的用法见第 6 节。
+## 3. Trace two generations from Xiaohe
 
-## 3. 从小禾往上看两代
-
-新建笔记「小禾家谱」，复制下面这份完整示例。示例约定把 `depends_on` 用作有向的**子女 → 直接父母**关系，这只是本家谱的建图约定，不表示数学证明，也不会替你推断亲属。爷爷、奶奶是从小禾的角度称呼的；这里没录妈妈那边的长辈。
-
-> **使用 0.7.2？** 保留同一份笔记，只删掉五个 `kind:` 行：小禾的 `kind: child`、爸爸和妈妈的两行 `kind: parent`、爷爷和奶奶的两行 `kind: grandparent`。其余内容不用改。
+Create a note called `Xiaohe Family Tree` and copy the following Markdown. If your vault already contains the Chinese version of this example, use only one copy: both versions use the same node IDs. Here, `depends_on` means **child → direct parent**. This is a convention for the fictional data, not an inference about family relationships.
 
 ````markdown
-## 小禾
+## Xiaohe
 
-小禾的爸爸和妈妈分别见下方两个小节。
+Xiaohe's parents are Dad and Mom.
 
 ```math-dependency
 id: FAM-HE
-title: 小禾
+title: Xiaohe
 kind: child
-tags: [小禾家, 子女]
+tags: [Xiaohe family, child]
 depends_on: [FAM-DAD, FAM-MOM]
-source: 小禾家谱 · 小禾
-evidence: FAM-DAD@本示例将爸爸记为小禾的父亲; FAM-MOM@本示例将妈妈记为小禾的母亲
+source: Xiaohe Family Tree, Xiaohe section
+evidence: FAM-DAD@In this example Dad is Xiaohe's father; FAM-MOM@In this example Mom is Xiaohe's mother
 ```
 
-## 爸爸
+## Dad
 
-爸爸是小禾的父亲；他的父母是爷爷和奶奶。
+Dad is Xiaohe's father. His parents are Grandpa and Grandma.
 
 ```math-dependency
 id: FAM-DAD
-title: 爸爸
+title: Dad
 kind: parent
-tags: [小禾家, 父母辈, 爸爸这边]
+tags: [Xiaohe family, parents, Dad's side]
 depends_on: [FAM-GRANDPA, FAM-GRANDMA]
 ```
 
-## 妈妈
+## Mom
 
-妈妈是小禾的母亲；这份示例暂不记录她的父母。
+Mom is Xiaohe's mother. Her parents are not included in this example.
 
 ```math-dependency
 id: FAM-MOM
-title: 妈妈
+title: Mom
 kind: parent
-tags: [小禾家, 父母辈]
+tags: [Xiaohe family, parents]
 ```
 
-## 爷爷
+## Grandpa
 
-爷爷是爸爸的父亲。
+Grandpa is Dad's father.
 
 ```math-dependency
 id: FAM-GRANDPA
-title: 爷爷
+title: Grandpa
 kind: grandparent
-tags: [小禾家, 祖父母辈, 爸爸这边]
+tags: [Xiaohe family, grandparents, Dad's side]
 ```
 
-## 奶奶
+## Grandma
 
-奶奶是爸爸的母亲。
+Grandma is Dad's mother.
 
 ```math-dependency
 id: FAM-GRANDMA
-title: 奶奶
+title: Grandma
 kind: grandparent
-tags: [小禾家, 祖父母辈, 爸爸这边]
+tags: [Xiaohe family, grandparents, Dad's side]
 ```
 ````
 
-切到**阅读视图**，点小禾下方的 **查看定理关系 · FAM-HE**（通用预设也使用这个按钮名）：
+Switch to **Reading view** and select **View node graph · FAM-HE** under Xiaohe.
 
-| 在关系页上操作 | 应看到什么 |
+| In the node graph | What you should see |
 | --- | --- |
-| 点「前置」→「1 层」 | 小禾连向爸爸、妈妈。实线箭头从子女指向直接父母。 |
-| 保持「前置」，改为「2 层」 | 再显示爸爸连向爷爷、奶奶。没有小禾直连祖父母的线，也没有补出妈妈那边的长辈。 |
-| 从小禾切到「后续」 | 当前没有记录小禾的子女，只显示小禾。 |
-| 切到「相关」 | 五节点示例没有填 `related_to`，所以没有额外连线。 |
-| 切到「综合」 | 将前置、后续及额外关联放在同一视图；在两层、未加关联时，仍是五个节点、四条实线。 |
+| **Prerequisites → 1 level** | Two solid arrows point from Xiaohe to Dad and Mom. |
+| **Prerequisites → 2 levels** | Dad now points to Grandpa and Grandma. Xiaohe has no direct edge to either grandparent; Mom’s parents are not inferred. |
+| **Dependents** with Xiaohe in focus | Only Xiaohe. The example records no children of Xiaohe. |
+| **Related** | No additional edges. The five-person example has no `related_to` fields. |
+| **All connections** at two levels | Five nodes and four solid edges before adding any additional relationships. |
 
-单击「爸爸」可读他的小节，中心仍是小禾。桌面双击「爸爸」，或在手机点选后按「以它为中心」，再点「后续」，就能反过来看到小禾；不用给爸爸补一条指向小禾的箭头。点「返回上一个中心」回到小禾的图。
+Click Dad to read his section without changing the graph’s focus. Double-click him on desktop, or select him and choose **Focus this node**. Then open **Dependents** to see Xiaohe. There is no need to add a reverse edge. Use **Back to previous focus** to return, or **Open note in a tab** in the source reader to jump back to the note.
 
-`source` 是节点的出处；`evidence` 为一条已声明的边记录理由，用 `目标ID@依据` 写，多条用半角 `;` 分隔。选回小禾，在详情可以看到父母两条边的依据。这个例子完全虚构；整理真实材料时应核对原始记录，没核实的关系先留空。
+`source` identifies the source of a node. Attach evidence to an existing edge as `targetID@evidence`, separating multiple entries with `;`. Select Xiaohe to see the reasons for the two parent relationships. When working with real material, record evidence from the original source and leave unverified edges out.
 
-## 4. 再给节点加主题标签（可选）
+## 4. Add tags or refine an annotation
 
-示例里小禾用的是 `tags: [小禾家, 子女]`。`tags` 直接写在 `math-dependency` 块里，一行可以填多个，用半角逗号分开，不用到设置注册。选中小禾，在详情里可以看到「标签：小禾家 · 子女」。
+- `id` identifies a node across the vault. Make it unique and stable. Start with an ASCII letter; subsequent characters can be letters, digits, `.`, `_`, or `-`.
+- Put each fenced `math-dependency` block below a distinct Markdown heading. The heading locates the text; `title` is the graph’s display name. A file can contain many nodes, but avoid duplicate headings.
+- A node has at most one `kind` and can have several comma-separated `tags`. Tags do not need to be registered. They appear in node details, but they do not create edges or Obsidian-native `#tags`.
+- Keep only direct, verified inputs in `depends_on`. The graph follows those edges to find indirect prerequisites. Use `related_to` for citations, examples, or other connections that are not prerequisites.
 
-`kind` 每个节点只填一种类型，用于分类和配色；`tags` 可以有多个主题，同一标签下也可以有不同类型。家谱里的五个人都标了「小禾家」，但只有写进关系字段的节点才会连线。这里的 `tags` 也不会创建 Obsidian 原生的 `#标签`。
+## 5. Add a connection that is not a dependency
 
-标注块的 `id` 是全库唯一的连线用编号，以英文字母开头，后续可用字母、数字、`.`、`_`、`-`。小节标题决定正文预览定位，`title` 决定图上显示的名字；同一文件里尽量不要给两个小节取同名标题。
-
-## 5. 旁系关系不算祖先
-
-如果想把姑姑也放进同一棵家谱，可以在笔记末尾追加下面的小节。姑姑是爸爸的姐妹，不是爸爸的父母：
+Append this section to the same note. Aunt is Dad’s sister, not one of his parents.
 
 ````markdown
-## 姑姑
+## Aunt
 
-姑姑是爸爸的姐妹。
+Aunt is Dad's sister.
 
 ```math-dependency
 id: FAM-AUNT
-title: 姑姑
-tags: [小禾家, 旁系, 爸爸这边]
+title: Aunt
+tags: [Xiaohe family, extended family, Dad's side]
 ```
 ````
 
-然后在**爸爸**已有的标注块里另加 `related_to: [FAM-AUNT@related]`。以爸爸为中心打开「相关」就能看到姑姑。虚线表示额外关联，不参与祖先查找；小禾的两层「前置」仍然只有前面的五个节点。
+### Option A: Edit the annotation
 
-`related_to` 可写裸 ID（等同 `@related`），其他内置选项见第 6 节。同一个目标不要同时写在 `depends_on` 和 `related_to` 里。插件暂不支持新建 `@sibling` 之类的关系类型，可以在 `evidence` 写明「姑姑是爸爸的姐妹」。
+In Dad’s existing block, add `related_to: [FAM-AUNT@related]`. You can also add `evidence: FAM-AUNT@Aunt is Dad's sister in this example`. Open Dad’s graph and choose **Related** to see Aunt on a dashed edge. She does not appear in Xiaohe’s two-level prerequisite graph.
 
-### 不手写字段，也可以添加这条引用（0.7.11 起）
+A bare ID in `related_to` is equivalent to `@related`. Other modifiers are listed under **Connection names** below. Do not list one target in both `depends_on` and `related_to`. Custom labels cannot introduce new edge types such as `@sibling`.
 
-这一方法和上面的手填方法二选一。只追加「姑姑」小节，先别给爸爸填写 `related_to`。在 Obsidian 的**编辑模式**，把光标放在「爸爸」的正文里（不要放进标注块，也不要选中文字），然后在命令面板执行 **添加关系**（**Add graph relationship**）。
+### Option B: Use Add graph relationship (0.7.11 or later)
 
-1. 选择 **普通引用（虚线）**（**Reference (dashed)**），再搜索「姑姑」，按列表里的文件及小节核对后，选中已标注的姑姑（`FAM-AUNT`）。
-2. 选中后，插件在光标处加入同笔记链接 `[[#姑姑]]`，并把 `FAM-AUNT@note` 写到爸爸的 `related_to`。链接和标注作为一次编辑写入，不另设保存按钮。若这一节已经有同一写法的正文链接，只补标注。回到「爸爸」的「相关」，仍可看到姑姑；她不会进入小禾的祖先层级。
+Use this option **instead of** writing Dad’s `related_to` line by hand:
 
-**直接依赖（实线）**（**Direct dependency (solid)**）更新的是 `depends_on`，只在目标确实是当前节点的直接前提时用。如果同一目标已经有关系，命令不会重复添加或将它换成另一类。找不到「添加关系」时，用上面的手填方法即可。
+1. Switch to **Editing view**. Place a single caret in ordinary prose under Dad’s heading. Do not select text, or place the caret in a heading, frontmatter, a formula, a code block, or an existing link. The source must belong to a section with an existing node annotation; the command does not create nodes.
+2. In the command palette, choose **Add graph relationship**, then **Reference (dashed)**. Search for `FAM-AUNT` or Aunt. Confirm the note and heading in the picker before selecting the existing node.
+3. The command inserts `[[#Aunt]]` in Dad’s prose and adds `FAM-AUNT@note` to his `related_to`. If the section already has a link with that destination spelling, it leaves the link as it is and adds only the annotation. The two edits are submitted as one editor transaction, with no separate save button.
+4. Return to **Reading view** and open Dad’s **Related** view. This route uses the **Note / comparison** connection type rather than **Related**, but Aunt is still outside the prerequisite graph.
 
-## 6. 插件设置的四个问题（0.7.5 起）
+Choose **Direct dependency (solid)** only when the target is a direct prerequisite; it updates `depends_on` instead. The command leaves duplicate or conflicting connection types unchanged. It also stops without writing if the source note, editing tab, selection, or caret has changed, or if the target has moved, is ambiguous, or cannot be linked safely. A heading underlined with `===` or `---` is not an authorable source heading; use a `#` heading with a node annotation.
 
-打开 **设置 → Math Dependency Prototype**。如果页首有 **界面语言（Interface language）**，可以在 **简体中文**（默认）和 **English** 之间切换。语言只影响当前库的插件界面和内置名称，不会翻译小禾家谱里的标题、正文、主题标签或你自定义的名称。切换后，已打开的关系图和已渲染的笔记可重新打开。下面四个问题对应其余四项设置。
+Targets can be in the same note or another note. Use the native link the command writes, not a prefix such as `[[in#Heading]]`. Obsidian’s ordinary links do not automatically become graph relationships. If the command is unavailable, edit the annotation as in Option A.
 
-### 1. 显示预设是干什么的？
+## 6. Settings reference
 
-**显示预设**有两个选项，选择后立即保存：
+Open **Settings → Math Dependency Prototype**. Changes are stored for the current vault. Reopen any graphs or rendered notes that are already open to apply display changes. Settings do not rewrite node annotations.
 
-- **数学（兼容现有图）**，默认。当笔记没写 `kind` 时，会用标题里的「定理」「引理」等字样尝试分类，保留旧图的显示方式。
-- **通用（不按标题归类）**。没写 `kind` 的节点归到「其他」，不会按标题猜类型。两种预设都优先使用已写明的 `kind`，都不会修改笔记。小禾家谱用「通用」即可：爸爸的 `kind: parent` 决定他是「父母」类，不用从标题猜。预设也提供不同的默认关系名称，见下面的对照表。
+### Interface language
 
-### 2. 节点类型里面那么多选项是干嘛的？
+Choose **简体中文** (the default) or **English**. This changes the plugin’s interface and its built-in labels. Note titles, text, tags, and your custom labels are not translated.
 
-在「管理类型」里，「自定义类型 → 添加类型」新建一项；各行右侧的「编辑」可改显示名称和颜色。对同一个库，最多可添加 64 种自定义类型。
+### Display preset
 
-| 编辑项 | 填写规则 |
+- **Mathematics (legacy styles)** is the default. Without an explicit `kind`, the plugin tries to recognize types such as Theorem or Lemma from the start of a heading or title.
+- **General (no inference from headings)** puts nodes without `kind` into **Other**, regardless of their titles. Both presets honor explicit kinds and offer the default connection names listed below.
+
+### Node types
+
+Use **Manage types → Add type** to add a custom type, or **Edit** to change an existing type’s appearance. A vault can have up to 64 custom types.
+
+| Field | Rules |
 | --- | --- |
-| **类型键** | 就是笔记里的 `kind` 值，例如 `parent`。1–32 字符，以小写英文字母开头，只能用小写英文字母、数字和 `-`。不能重复，`unknown` 保留，已有的键不可改。 |
-| **显示名称** | 图例使用的文字，1–40 字符，例如「父母」。不是笔记标题。 |
-| **颜色** | 默认 `#3B82F6`；用选色器选择，如显示的是文本框则输入 `#` 加 6 位十六进制字符。点 **保存** 应用。 |
+| **Type key** | 1–32 characters. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, or hyphens. Keys are unique and cannot be renamed. `unknown` is reserved. |
+| **Display name** | 1–40 characters. This is the label used in the graph legend, not a note heading. |
+| **Color** | Choose a color or enter `#` followed by six hexadecimal digits. New types start with `#3B82F6`. Select **Save** to apply it. |
 
-家谱用到的是你添加的三种类型；「定理」「引理」等是现成的内置类型，不用删除。内置类型已有默认名称及颜色，也可以用「编辑」覆盖：
-
-| 内置类型键 | 默认名称 | 默认颜色 |
+| Built-in key | English label | Default color |
 | --- | --- | --- |
-| `theorem` | 定理 | `#3B82F6` |
-| `lemma` | 引理 | `#8B5CF6` |
-| `proposition` | 命题 | `#0891B2` |
-| `corollary` | 推论 | `#21A166` |
-| `definition` | 定义 | `#C88A14` |
-| `example` | 例子 | `#EB6934` |
-| `remark` | 附注 | `#788396` |
+| `theorem` | Theorem | `#3B82F6` |
+| `lemma` | Lemma | `#8B5CF6` |
+| `proposition` | Proposition | `#0891B2` |
+| `corollary` | Corollary | `#21A166` |
+| `definition` | Definition | `#C88A14` |
+| `example` | Example | `#EB6934` |
+| `remark` | Remark | `#788396` |
 
-- **恢复默认**只出现在改过的内置类型里，恢复原来的名称和颜色。
-- **移除显示规则**只出现在自定义类型里。比如移除「父母」后，爸爸和妈妈的笔记里仍有 `kind: parent`，图上改为用键 `parent` 和灰色显示。重新添加同一个键即可恢复自定义显示。
+**Restore default** is available for built-in types with an override. **Remove display override** is available for saved custom types. For example, removing the Parent override leaves `kind: parent` in the notes; the graph displays the key `parent` in gray until you add or restore its display rule. The unclassified **Other** color (`#9AA3AD`) is not editable.
 
-未分类的「其他」使用灰色 `#9AA3AD`，不是可编辑项。上述操作只改当前库的显示配置，不会删掉节点，也不会改它的关系。
+### Connection names
 
-### 3. 关系名称我应该如何设置？
+Select **Edit names** to change how connections are labeled. For the family tree, rename **Direct dependency** to **Direct parent**, or **Related** to **Family connection**.
 
-点「关系名称 → 编辑名称」，这里能改关系在界面上的叫法。通用预设下，把「直接依赖」改成 **直接父母**；如果添加了姑姑，也可以把「关联」改成 **亲属关联**。五行的默认名称和笔记写法如下：
-
-| 笔记写法 | 数学预设的默认名称 | 通用预设的默认名称 | 用途 |
+| Annotation | Mathematics default | General default | Meaning |
 | --- | --- | --- | --- |
-| `depends_on` | 证明依赖 | 直接依赖 | 直接前提；家谱用它记录直接父母 |
-| `related_to` 中的裸 ID 或 `@related` | 关联 | 关联 | 普通关联；例如爸爸与姑姑 |
-| `related_to` 中的 `@method` | 方法复用 | 方法复用 | 记录方法的复用，不算依赖 |
-| `related_to` 中的 `@note` | 笔记／对照 | 笔记／对照 | 补充或对照材料，不算依赖 |
-| `related_to` 中的 `@example` | 算例 | 示例 | 示例材料，不算依赖 |
+| `depends_on` | Proof dependency | Direct dependency | A direct prerequisite. This example uses it for direct parents. |
+| Bare ID or `@related` in `related_to` | Related | Related | A general association, such as Dad and Aunt being siblings. |
+| `@method` in `related_to` | Method reuse | Method reuse | A reused method, not a prerequisite. |
+| `@note` in `related_to` | Note / comparison | Note / comparison | A reference, note, or comparison. |
+| `@example` in `related_to` | Worked example | Example | Illustrative material. |
 
-每行自定义名称填 1–40 字符，留空后点 **保存** 即恢复当前预设的默认名称。改名不会改变笔记的字段、线的方向、依赖遍历或 API 的类型键，也不能新增关系类型。
+Names can be 1–40 characters long. Leave a name blank and select **Save** to restore that preset’s label. Renaming changes labels in the interface, not note fields, arrow direction, traversal, or API types. Dashed edges still share the **Auxiliary connections** legend.
 
-改好后重新打开小禾的「前置」，实线图例会变成「实线 · 直接父母」。如果改了关联名，可以打开爸爸的「相关」，在关系摘要里看到「亲属关联」；虚线图例仍统一叫「辅助关系」。
+### Graph preview
 
-### 4. 查看关系图，当前查看的话，我查看的是什么的关系图？
+Select **Preview graph** and the plugin uses the following scope:
 
-在「图谱预览」点 **查看关系图**，结果由当前笔记决定：
-
-| 点按钮时当前打开的笔记 | 会打开什么 |
+| Current context | Preview result |
 | --- | --- |
-| 没分组，只有一个有效节点 | 直接打开该节点的关系图。 |
-| 没分组，有多个有效节点，例如原样的「小禾家谱」 | 弹出节点选择器，选小禾就能预览。 |
-| 有有效节点且已加 `paper_id`（见下方总图） | 打开论文总图预览，优先选当前分组。可用「论文」下拉框换组、「查看跨论文关系／返回单篇论文」切换视图，或点「在标签页打开」。 |
-| 当前没打开笔记，或当前笔记没有有效节点 | 改用整个库的有效节点：只有一个就直接打开，多个就让你选择。库里也没有有效节点时，会提示「尚未索引到有效节点」。 |
+| Current note has valid nodes in a `paper_id` group | A paper graph preview, with that group selected if available. Choose another group under **Paper**, select **Show cross-paper graph** or **Back to single paper**, or use **Open in tab**. |
+| Current note has one valid, ungrouped node | That node’s local graph. |
+| Current note has several valid, ungrouped nodes | A node picker for that note. Choose Xiaohe in the example. |
+| No current note, or no valid nodes in it | The whole vault is used as a fallback: one node opens directly; multiple nodes open a picker. If the vault has none, the plugin reports that no valid nodes have been indexed. |
 
-界面语言、预设、类型和自定义关系名称保存在当前库的插件数据里；`kind`、`tags`、关系和 `paper_id` 仍写在笔记中。应用新设置时，关闭已打开的图并重新打开即可。图里的类型筛选、缩放和「一键整理」（0.7.7 总图）只操作当前图面，不属于插件设置，也不会写回笔记。
+## 7. View the whole group
 
-<details>
-<summary>可选：同一份家谱的总图</summary>
-
-若要看这份家谱的全篇图，在文件开头加下方属性（不写进节点块），然后从该笔记执行 **打开当前论文关系图谱**。这项功能沿用「论文」这个名字；`paper_id` 是分组标识，局部图不需要它。
-
-从 0.7.11 起，单篇、跨篇和内嵌总图的实线由前提指向使用它的节点；家谱里就是父母指向子女。局部图和只读 API 仍按标注的方向（子女 → 父母），虚线不变。
+The plugin uses **paper** as the name for a group of notes. To group this family tree, add the following YAML at the very top of the note (or add the property to existing frontmatter), not inside a node block:
 
 ```yaml
 ---
@@ -228,17 +219,24 @@ paper_id: demo-family
 ---
 ```
 
-</details>
+From the note, run **Open current paper graph**. If related results are in several notes, give those notes the same `paper_id`. **Open cross-paper graph** shows connections already recorded across groups. The group and matching tags never create connections on their own.
 
-## 给 AI 或外部工具使用
+**Arrow direction depends on the view:** In 0.7.11, the single-paper, cross-paper, and embedded overviews draw solid arrows from **prerequisite → dependent**. In the example, that is parent → child. The local node graph and read-only API show the stored direction, **dependent → prerequisite** (child → parent). This changes the drawing, not the underlying relationships. Dashed connections do not become prerequisites.
 
-[AI Skill](skills/math-graph-obsidian/SKILL.md) 介绍如何从可靠材料标注节点、核对依据并查询图谱。插件只显示已标注的关系。
+In an overview, click a node to read its source section, or double-click it to focus it. Drag the background to pan and use the wheel, pinch, or **+ / −** to zoom. **Node spacing**, **Tidy layout**, and the type filters change the view, not the notes.
 
-在支持并已启用 [Obsidian CLI](https://help.obsidian.md/cli) 的桌面端，保持应用和目标库打开，把 `YourVault` 换成库名，再用只读接口查小禾向上的两代：
+## 8. Query the graph from an agent or another tool
+
+The [Agent Skill](skills/math-graph-obsidian/SKILL.md) describes how to annotate nodes from reliable sources, validate evidence, and use the read-only API. The plugin never infers edges from a topic label or an unannotated link.
+
+With [Obsidian CLI](https://help.obsidian.md/cli) enabled on desktop and the target vault open, replace `YourVault` with the vault name:
 
 ```bash
 obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.prepare())'
+obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.status())'
 obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.query({scope:"node",id:"FAM-HE",depth:2,relations:"proof"}))'
 ```
 
-如果返回 `INDEX_NOT_READY`，稍后重跑第二条。结果应有小禾、爸爸、妈妈、爷爷、奶奶五个节点及四条边，不含姑姑；`proof` 是 API 对 `depends_on` 的类型名。读图不需要 CLI。
+Wait for `ready: true` before querying. If the query returns `INDEX_NOT_READY`, check status and try again once the index is ready. Expect five nodes and four direct edges from the recorded relationships, with Aunt excluded. `proof` is the API’s name for `depends_on` edges, even for a non-mathematical graph. The CLI is optional when using the graph in Obsidian.
+
+**Verification:** The examples were checked against the 0.7.11 parser and command entry in a local test harness. This was not a native desktop or mobile UI test of rendering, navigation, or Undo.
