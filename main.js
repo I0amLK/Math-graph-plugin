@@ -211,6 +211,7 @@ const GRAPH_MESSAGES=Object.freeze({
   nodeOpenFail:["无法打开依赖图：","Could not open the node graph: "],
   noIndexedNodes:["尚未索引到有效节点。","No valid nodes have been indexed yet."],
   addRelationship:["添加关系","Add graph relationship"],
+  registerWikiDependency:["将光标处双链登记为直接依赖","Register wiki link at cursor as direct dependency"],
   insertNodeTemplate:["插入节点模板","Insert graph node template"],
   templateHeading:["请把光标放在普通 Markdown 标题（#）或它的小节里。","Put the cursor on an ATX heading (#) or in its section."],
   templateSelection:["请取消选中文字或多光标，再插入节点模板。","Clear the selection or extra cursors before inserting a node template."],
@@ -251,6 +252,9 @@ const GRAPH_MESSAGES=Object.freeze({
   authorDuplicate:["这条关系已经存在，没有重复添加。","This relationship already exists. No duplicate was added."],
   authorDone:["已添加关系及正文链接。","Added the relationship and its link."],
   authorEdgeOnly:["已添加关系，保留原有正文链接。","Added the relationship and kept the existing link."],
+  authorWikiCaret:["请把光标放在正文已有的普通 Wiki 双链内；如果刚编辑过链接，请等 Obsidian 更新后重试。","Put the cursor inside an existing wiki link in the body. If you just edited the link, wait for Obsidian to update it and try again."],
+  authorWikiUnsafe:["请使用普通正文中的双链，不要在标题、属性、代码、公式、注释或引用块中登记。","Use a wiki link in ordinary body text, not in a heading, frontmatter, code, math, comment, or block quote."],
+  authorWikiTarget:["双链没有指向唯一可确认的图谱节点，或指向来源自身。未修改。","The wiki link does not resolve to one verified graph node, or points to the source itself. Nothing was changed."],
   authorFailed:["未能添加关系：{message}","Could not add the relationship: {message}"],
   indexReadFail:["无法读取：{path}","Could not read: {path}"]
 });
@@ -2557,6 +2561,106 @@ function graphAuthorStillCurrent(plugin,capture){
     caret?.line===capture.caret.line&&caret?.ch===capture.caret.ch&&capture.editor.getValue()===capture.text;
 }
 function graphAuthorNotice(plugin,key,values){new Notice(graphText(plugin.settings,key,values));}
+function graphAuthorCachedWiki(app,file,text,caret){
+  const row=text.split(/\r?\n/)[caret.line];
+  const refs=app.metadataCache?.getFileCache?.(file)?.links;
+  if(typeof row!=="string"||!Array.isArray(refs))return null;
+  let hit=null;
+  for(const ref of refs){
+    const {start,end}=ref.position||{},from=start?.col,to=end?.col;
+    if(start?.line!==caret.line||end?.line!==caret.line||!Number.isInteger(from)||!Number.isInteger(to)||
+      from<0||to>row.length||caret.ch<from||caret.ch>=to)continue;
+    const raw=ref.original;
+    if(typeof raw!=="string"||raw!==row.slice(from,to)||!raw.startsWith("[[")||!raw.endsWith("]]")||
+      row[from-1]==="!"||((row.slice(0,from).match(/\\+$/)?.[0].length||0)%2))continue;
+    const link=raw.slice(2,-2).split("|",1)[0].trim();
+    if(!link||link!==ref.link?.trim()||hit)return null;
+    hit={raw,from,link};
+  }
+  return hit;
+}
+function graphAuthorWikiDestination(app,file,link){
+  if(typeof parseLinktext!=="function")return null;
+  const {path,subpath}=parseLinktext(link);
+  const dest=path?app.metadataCache?.getFirstLinkpathDest?.(path,file.path):file;
+  return dest?.extension==="md"&&dest.path?{dest,subpath:subpath||""}:null;
+}
+function graphAuthorWikiNode(app,file,text,subpath,settings){
+  const {nodes,errors}=scan(text,file.path,settings);
+  if(!subpath)return nodes.length===1&&!errors.length?nodes[0]:null;
+  if(typeof resolveSubpath!=="function")return null;
+  const meta=app.metadataCache?.getFileCache?.(file), result=meta&&resolveSubpath(meta,subpath);
+  if(!result)return null;
+  const outline=graphAuthorOutline(text),{headings,rows}=outline;
+  if(outline.brokenFront)return null;
+  let section=null;
+  if(result.type==="heading"){
+    const h=result.current,line=h?.position?.start?.line;
+    const matched=headings.filter(s=>s.line===line&&typeof h?.heading==="string"&&
+      neighborhoodHeadingKey(s.name)===neighborhoodHeadingKey(h.heading));
+    if(matched.length!==1)return null;
+    section=matched[0];
+  }else if(result.type==="block"){
+    const block=result.block,id=block?.id,start=block?.position?.start?.line,end=block?.position?.end?.line;
+    if(!/^[A-Za-z0-9-]+$/.test(id||"")||subpath!=="#^"+id||!Number.isInteger(start)||!Number.isInteger(end))return null;
+    const marker=new RegExp("(?:^|\\s)\\^"+id+"\\s*$");
+    const places=[];
+    for(let i=outline.body;i<rows.length;i++)if(marker.test(rows[i])&&!outline.opaque.has(i)&&
+      !graphAuthorInFence(outline,i)&&!graphAuthorUnsafeMath(outline,i,rows[i].lastIndexOf("^")))places.push(i);
+    if(places.length!==1||places[0]<start||places[0]>end+2)return null;
+    const source=graphAuthorSource(text,file.path,{line:start,ch:0},settings);
+    if(source.error||places[0]>=source.section.stop)return null;
+    section=source.section;
+  }else return null;
+  if(section.setext||section.blocks.length!==1||graphAuthorHeadingMatches(outline,section.name).length!==1)return null;
+  const block=section.blocks[0];
+  if(block.end===null)return null;
+  try{
+    const {id}=parseFields(rows.slice(block.start+1,block.end).join("\n"),settings);
+    const matches=nodes.filter(n=>n.id===id);
+    return matches.length===1&&matches[0].heading===section.name?matches[0]:null;
+  }catch{return null;}
+}
+async function registerGraphWikiDependency(plugin,editor,ctx){
+  const {app}=plugin,{workspace}=app,leaf=graphAuthorLeaf(workspace),view=leaf?.view,file=ctx?.file||workspace.getActiveFile();
+  const notice=key=>graphAuthorNotice(plugin,key);
+  if(!file||file.extension!=="md"||view?.editor!==editor||view.getMode?.()==="preview"||typeof editor.transaction!=="function")
+    return notice("authorEditNote");
+  const caret=graphAuthorCaret(editor);
+  if(!caret)return notice("authorWikiCaret");
+  const text=editor.getValue(),ref=graphAuthorCachedWiki(app,file,text,caret);
+  if(!ref)return notice("authorWikiCaret");
+  // The native reference itself is allowed, but its opener must still be in safe body text.
+  const source=graphAuthorSource(text,file.path,{line:caret.line,ch:ref.from},plugin.settings);
+  if(source.error)return notice(source.error==="authorUnsafeCursor"?"authorWikiUnsafe":source.error);
+  const target=graphAuthorWikiDestination(app,file,ref.link);
+  if(!target)return notice("authorWikiTarget");
+  const {dest,subpath}=target,path=dest.path,mtime=dest.stat?.mtime,size=dest.stat?.size,generation=plugin.generation;
+  const capture={request:{},epoch:plugin.authorEpoch,leaf,editor,path:file.path,text,caret,source};
+  plugin.authorRequest=capture.request;
+  const current=()=>graphAuthorStillCurrent(plugin,capture)&&plugin.generation===generation&&
+    dest.path===path&&dest.stat?.mtime===mtime&&dest.stat?.size===size&&
+    app.vault.getAbstractFileByPath(path)===dest;
+  const index=await plugin.getIndex();
+  if(!current())return notice("authorChanged");
+  if(index.duplicates.has(source.node.id)||index.nodes.has(source.node.id)&&index.nodes.get(source.node.id).path!==file.path)
+    return notice("authorAmbiguous");
+  const targetText=path===file.path?text:await app.vault.cachedRead(dest);
+  if(!current())return notice("authorChanged");
+  const now=graphAuthorCachedWiki(app,file,text,caret);
+  const resolved=now&&graphAuthorWikiDestination(app,file,now.link);
+  if(!now||now.raw!==ref.raw||now.from!==ref.from||resolved?.dest!==dest||resolved.subpath!==subpath)
+    return notice("authorChanged");
+  const chosen=graphAuthorWikiNode(app,dest,targetText,subpath,plugin.settings),indexed=chosen&&index.nodes.get(chosen.id);
+  if(!indexed||indexed.path!==path||indexed.heading!==chosen.heading||chosen.id===source.node.id)
+    return notice("authorWikiTarget");
+  if(source.node.related.some(r=>r.id===chosen.id)||chosen.related.some(r=>r.id===source.node.id))
+    return notice("authorOpposing");
+  if(source.node.deps.includes(chosen.id))return notice("authorDuplicate");
+  if(!current())return notice("authorChanged");
+  editor.transaction({changes:[graphAuthorField(source,"proof",chosen.id)]},"math-dependency-relationship");
+  notice("authorEdgeOnly");
+}
 async function finishGraphAuthoring(plugin,capture,kind,chosen){
   const {app}=plugin;
   if(!graphAuthorStillCurrent(plugin,capture)){graphAuthorNotice(plugin,"authorChanged");return;}
@@ -2834,12 +2938,17 @@ class MathGraphPrototype extends Plugin {
       if(typeof this.removeCommand!=="function")return;
       for(const [id] of entries)this.removeCommand(id);
       this.removeCommand("add-graph-relationship");
+      this.removeCommand("register-wikilink-dependency");
       this.removeCommand("insert-graph-node-template");
     }
     for(const [id,key,scope] of entries)this.addCommand({id,name:graphText(this.settings,key),callback:()=>void
       (scope==="note"||scope==="neighborhood"?this.launchNoteGraph(scope):this.launchPaper(scope))});
     this.addCommand({id:"add-graph-relationship",name:graphText(this.settings,"addRelationship"),
       editorCallback:(editor,ctx)=>void openGraphAuthoring(this,editor,ctx).catch(e=>
+        graphAuthorNotice(this,"authorFailed",{message:e?.message??String(e)}))});
+    this.addCommand({id:"register-wikilink-dependency",name:graphText(this.settings,"registerWikiDependency"),
+      hotkeys:[{modifiers:["Mod","Alt","Shift"],key:"d"}],
+      editorCallback:(editor,ctx)=>void registerGraphWikiDependency(this,editor,ctx).catch(e=>
         graphAuthorNotice(this,"authorFailed",{message:e?.message??String(e)}))});
     this.addCommand({id:"insert-graph-node-template",name:graphText(this.settings,"insertNodeTemplate"),
       editorCallback:(editor,ctx)=>void openGraphNodeTemplate(this,editor,ctx).catch(e=>
