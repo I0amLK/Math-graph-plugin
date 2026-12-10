@@ -10,13 +10,15 @@ English · [简体中文](README.zh-CN.md) (family-tree walkthrough)
 
 Your dinner note links to the grocery list. Obsidian’s graph shows that link. Math Graph answers a different question: **What needs to happen before we can serve?** Buy groceries, prep the ingredients, and cook, in that order. Set the table in parallel. The playlist is related, but it can wait.
 
-<!-- SCREENSHOT TO CAPTURE: built-in-vs-math-graph.png — compare the two views using the same notes. No built-in Graph view image has been supplied. -->
+![Dinner at 7 overview: the cooking chain and setting the table are prerequisites for serving, while the dotted playlist link is optional](examples/readme/whole-plan-after.png)
+
+*The finished Math Graph overview. The solid arrows show what needs to happen before dinner.*
 
 ## Quick start: Dinner at 7
 
 ### 1. Open the finished plan
 
-Download `main.js`, `manifest.json`, and `styles.css` from the same [GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases). Put them in your vault’s `.obsidian/plugins/math-dependency-prototype/` folder and enable **Math Dependency Prototype** in **Settings → Community plugins**. This walkthrough uses the features in [0.7.11](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.11). The plugin declares Obsidian 1.5.0 as its minimum version.
+Download `main.js`, `manifest.json`, and `styles.css` from the same [GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases). Put them in your vault’s `.obsidian/plugins/math-dependency-prototype/` folder and enable **Math Dependency Prototype** in **Settings → Community plugins**. The screenshots illustrate the workflow available in [0.7.19](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.19); a few button labels may vary by version. The plugin declares Obsidian 1.5.0 as its minimum version.
 
 Save [Dinner at 7](examples/readme/Dinner%20at%207%20-%20README%20Demo.md) and [Grocery List](examples/readme/Grocery%20List%20-%20README%20Demo.md) in the same folder in your vault. Keep the filenames and use only one copy of the example per vault; node IDs must be unique. Select **Interface language → English** to match the buttons below. The dinner note uses explicit types, so you do not need to change how headings are classified.
 
@@ -24,8 +26,9 @@ With **Dinner at 7** open, run **Open current paper graph** from the command pal
 
 The overview draws solid arrows in the order work needs to happen: **Buy groceries → Prep ingredients → Cook dinner → Serve dinner**. **Set the table → Serve dinner** is a parallel branch. The playlist is linked by a dashed line and doesn’t block dinner.
 
-<!-- SUPPLIED SHOT 1: paper-id.png — the `paper_id` property groups the dinner sections. -->
-<!-- SUPPLIED SHOT 2: open-current-paper-graph.png — this is the command palette, not the relationship picker. -->
+![The Dinner at 7 note has paper_id set to demo-dinner-at-seven](examples/readme/paper-id.png)
+
+![The Obsidian command palette shows Open current paper graph and other Math Dependency Prototype commands](examples/readme/open-current-paper-graph.png)
 
 ### 2. See how one relationship is recorded
 
@@ -42,7 +45,16 @@ The last line means **Prep ingredients requires Buy groceries**. Use `depends_on
 
 Place each block under a distinct heading. Only `id` is required: it identifies the node across the vault. The heading locates the source text, `title` supplies the display name, and `kind` is optional.
 
-<!-- SUPPLIED SHOT 4: buy-and-prep-markup.png — the Buy and Prep annotations show the direct prerequisite. -->
+![The Buy groceries and Prep ingredients sections show separate annotations and an explicit dependency](examples/readme/buy-and-prep-markup.png)
+
+<details>
+<summary>Creating a node in your own note</summary>
+
+In an unannotated section, run **Insert graph node template** with the cursor in the section. The dialog suggests a stable ID and a display title. The sample below shows the optional node type; 0.7.19 also offers an optional remark.
+
+![The Insert graph node template dialog shows a suggested ID, display title and optional node type](examples/readme/insert-node-template.png)
+
+</details>
 
 To try **Add graph relationship**, remove only the playlist’s `related_to:` line from **Serve dinner** in the supplied demo note. Put the cursor in that section’s prose in Editing view, run the command, then choose **Reference (dashed) → Pick a playlist**. It restores the relationship and inserts an Obsidian link if the section doesn’t already contain the matching link. Both nodes must already exist. For a prerequisite, choose **Direct dependency (solid)** instead.
 
@@ -54,7 +66,7 @@ Then open **View node graph · MGP-DINNER-SERVE** under **Serve dinner**. **1 le
 
 Double-click a node on desktop, or select it and use **Focus this node**, to put it at the center. Use **Back to previous focus** to return.
 
-<!-- SUPPLIED SHOT 5: prep-local-graph-and-source.png — the focused Prep graph and its source reader. -->
+![The Prep ingredients local graph shows Buy groceries as its prerequisite, with the source reader beside the graph](examples/readme/prep-local-graph-and-source.png)
 
 ### 4. Make the plan easier to scan
 
@@ -70,7 +82,9 @@ Next, open **Connection names → Edit names**. Change the label for `depends_on
 
 Reopen the whole plan: the node colors distinguish tasks, the serving milestone, and the optional playlist. The solid-line legend now says **Requires**; the dashed legend still groups all auxiliary connections. To see **Nice to have** by name, reopen the local graph for **Serve dinner** and select **All connections**. Both names appear in the summary, and on desktop you can hover over an edge to see its name.
 
-<!-- SUPPLIED SHOTS 6 AND 7: whole-plan-before.png and whole-plan-after.png — gray nodes before; type colors and the Requires legend after. The supplied after image does not show Nice to have. -->
+| Before adding custom display types | After setting types and connection names |
+| --- | --- |
+| ![The whole dinner plan before display settings, with gray nodes](examples/readme/whole-plan-before.png) | ![The same plan with colored tasks, milestone and optional nodes, plus the Requires legend](examples/readme/whole-plan-after.png) |
 
 These settings apply to this vault. They don’t edit the note, reverse arrows, or turn the playlist into a prerequisite. For an overview that’s crowded, try **Node spacing**, **Tidy layout**, or the type filters.
 
@@ -84,7 +98,7 @@ Choose **简体中文** (the default) or **English**. This changes the plugin’
 
 ### Math defaults and heading recognition
 
-**In local builds 0.7.16 and later:** All notes use the same **Node types** and **Connection names** settings. **Math preset → Apply** fills in math terminology for dependencies and examples that do not have custom names. It does not change node colors or turn on heading recognition. **Recognize math types from headings** is a separate switch; it only affects nodes without an explicit `kind`. Updating from an earlier version preserves the existing heading behavior and custom types and names.
+**In 0.7.16 and later:** All notes use the same **Node types** and **Connection names** settings. **Math preset → Apply** fills in math terminology for dependencies and examples that do not have custom names. It does not change node colors or turn on heading recognition. **Recognize math types from headings** is a separate switch; it only affects nodes without an explicit `kind`. Updating from an earlier version preserves the existing heading behavior and custom types and names.
 
 **In 0.7.11:** The **Display preset** menu still offers two options.
 
