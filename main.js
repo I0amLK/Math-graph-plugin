@@ -1,5 +1,5 @@
 "use strict";
-const { Plugin, Modal, MarkdownRenderChild, ItemView, FuzzySuggestModal, Notice, PluginSettingTab, Setting, MarkdownRenderer } = require("obsidian");
+const { Plugin, Modal, MarkdownRenderChild, ItemView, FuzzySuggestModal, Notice, PluginSettingTab, Setting, MarkdownRenderer, resolveSubpath, stripHeading, stripHeadingForLink } = require("obsidian");
 const PAPER_VIEW="math-dependency-paper-view";
 const TAG = "math-dependency";
 const ID = /^[a-zA-Z][a-zA-Z0-9._-]*$/;
@@ -8,8 +8,6 @@ const GRAPH_MESSAGES=Object.freeze({
   language:["界面语言","Interface language"],
   languageHelp:["选择本库的界面语言。已打开的关系图可重开，已渲染的笔记可重新打开。","Choose the language for this vault. Reopen existing graphs or rendered notes to update them."],
   languageSave:["无法保存语言：","Could not save the language: "],
-  presetMath:["数学（兼容现有图）","Mathematics (legacy styles)"],
-  presetGeneral:["通用（不按标题归类）","General (no inference from headings)"],
   proofMath:["证明依赖","Proof dependency"],
   proofGeneral:["直接依赖","Direct dependency"],
   exampleMath:["算例","Worked example"],
@@ -27,14 +25,12 @@ const GRAPH_MESSAGES=Object.freeze({
   note:["笔记／对照","Note / comparison"],
   related:["关联","Related"],
   sepList:["、",", "],
-  fieldsAllowed:["可用字段：id、title、kind、depends_on、related_to、tags、source、evidence。","Supported fields: id, title, kind, depends_on, related_to, tags, source and evidence."],
+  fieldsAllowed:["可用字段：id、title、kind、depends_on、related_to、tags、remark。","Supported fields: id, title, kind, depends_on, related_to, tags and remark."],
   idRequired:["请为这个节点填写稳定 ID，例如 AG-T01。","Enter a stable ID for this node, such as AG-T01."],
   kindInvalid:["kind 须以小写字母开头，最多 32 个小写字母、数字或连字符。","kind must start with a lowercase letter and contain at most 32 lowercase letters, digits or hyphens."],
   depsInvalid:["依赖须为用逗号隔开的节点 ID。","Enter dependency node IDs separated by commas."],
   relatedInvalid:["related_to 填 ID；也可加 @method、@note 或 @example。不能与直接依赖重复。","Enter an ID in related_to, optionally with @method, @note or @example. Do not also list it as a direct dependency."],
-  evidenceInvalid:["evidence 条目须写成依赖 ID@证据，多个条目用分号分开。","Enter evidence as targetID@evidence, with multiple entries separated by semicolons."],
   fieldDuplicate:["重复字段：{field}","Duplicate field: {field}"],
-  evidenceDuplicate:["重复证据条目：{id}","Duplicate evidence entry: {id}"],
   scanError:["{path}:{line}：{message}","{path}:{line}: {message}"],
   unclosedFence:["{path}:{line}：标注块未闭合。","{path}:{line}: Node block is not closed."],
   idDuplicate:["重复 ID：{id}","Duplicate ID: {id}"],
@@ -79,7 +75,7 @@ const GRAPH_MESSAGES=Object.freeze({
   readText:["看正文","Read source"],
   nodeDuplicate:["重复 ID，无法定位。","Duplicate ID. This node could not be resolved."],
   nodeUnresolved:["找不到该依赖；请核对 ID 或补录相应节点。","This dependency could not be resolved. Check its ID or add the missing node."],
-  sourcePrefix:["原文位置：","Source: "],
+  remarkPrefix:["备注：","Remark: "],
   tagsPrefix:["标签：","Tags: "],
   usedByPrefix:["被直接使用：","Directly used by: "],
   focusNode:["以它为中心","Focus this node"],
@@ -141,9 +137,13 @@ const GRAPH_MESSAGES=Object.freeze({
   quickSingle:["返回单篇论文","Back to single paper"],
   quickDisplayFail:["无法显示图谱：","Could not display the graph: "],
   nodeCountSuffix:[" · {count} 个结果"," · Nodes: {count}"],
-  preset:["显示预设","Display preset"],
-  presetHelp:["通用预设只使用显式类型；数学预设为旧笔记保留标题分类。","General uses only explicit types. Mathematics also recognizes headings in older notes."],
-  presetSaveFail:["无法保存预设：","Could not save the preset: "],
+  mathPreset:["数学预设","Math preset"],
+  mathPresetHelp:["为未自定义的依赖和示例添加数学名称，不改变类型识别、颜色或已有设置。","Use math terminology for dependencies and examples without changing type detection, colors, or custom names."],
+  mathPresetApply:["应用","Apply"],
+  mathPresetApplied:["已应用数学默认名称，保留已有自定义名称。","Math defaults applied. Existing custom names were kept."],
+  mathHeadingDetection:["按标题识别数学类型","Recognize math types from headings"],
+  mathHeadingHelp:["仅在未填 kind 时，根据标题识别定理、引理等。与数学预设独立。","Recognize headings such as Theorem and Lemma only when kind is missing. Independent of the Math preset."],
+  graphSettingsSaveFail:["无法保存图谱设置：","Could not save graph settings: "],
   nodeTypes:["节点类型","Node types"],
   kindHelp:["为 kind 设置名称和颜色；不修改笔记。","Set names and colors for kind without editing notes."],
   manageKinds:["管理类型","Manage types"],
@@ -173,7 +173,7 @@ const GRAPH_MESSAGES=Object.freeze({
   restoreDefault:["恢复默认","Restore default"],
   removeDisplay:["移除显示规则","Remove display override"],
   kindCap:["自定义类型已达到 {count} 个。","The limit of {count} custom types has been reached."],
-  nameHelp:["留空恢复预设名称。只修改界面文字，不改变笔记字段或遍历规则。","Leave a field blank to restore its preset name. Labels do not change note fields or graph traversal."],
+  nameHelp:["清空一个名称可恢复通用默认名称。名称不会改变笔记字段或遍历规则。","Clear a name to restore its standard default. Labels do not change note fields or graph traversal."],
   proofField:["depends_on（依赖）","depends_on (dependency)"],
   relatedField:["related_to（普通关联）","related_to (related)"],
   invalidRelationName:["显示名称须为 1–40 字符。","Display names must have 1–40 characters."],
@@ -190,6 +190,29 @@ const GRAPH_MESSAGES=Object.freeze({
   nodeOpenFail:["无法打开依赖图：","Could not open the node graph: "],
   noIndexedNodes:["尚未索引到有效节点。","No valid nodes have been indexed yet."],
   addRelationship:["添加关系","Add graph relationship"],
+  insertNodeTemplate:["插入节点模板","Insert graph node template"],
+  templateHeading:["请把光标放在普通 Markdown 标题（#）或它的小节里。","Put the cursor on an ATX heading (#) or in its section."],
+  templateSelection:["请取消选中文字或多光标，再插入节点模板。","Clear the selection or extra cursors before inserting a node template."],
+  templateUnsafe:["请把光标移到标题或普通正文，避开属性、代码、公式和链接。","Move the cursor to a heading or ordinary text, outside frontmatter, code, math or links."],
+  templateExists:["这个小节已有节点标注，未覆盖。要连接节点，请用「添加关系」。","This section already has a node block and was not changed. Use “Add graph relationship” to connect nodes."],
+  templateHelp:["标注会插在「{heading}」下。标题可改；节点 ID 插入后请保持不变。","The block goes under “{heading}”. You can rename the title; keep the node ID fixed after insertion."],
+  templateId:["节点 ID","Node ID"],
+  templateIdHelp:["以英文字母开头，只用英文字母、数字、点、下划线或连字符。","Start with a letter. Use only ASCII letters, digits, dots, underscores or hyphens."],
+  templateTitle:["显示标题","Display title"],
+  templateTitleHelp:["可编辑；留空使用当前标题。","Editable. Leave blank to use the current heading."],
+  templateKind:["节点类型","Node type"],
+  templateRemark:["备注（可选）","Remark (optional)"],
+  templateRemarkHelp:["一行补充说明或原文位置。不影响连线。","A single line of context or a source locator. Does not create connections."],
+  templateKindNone:["不指定","Not specified"],
+  templateKindHelp:["可选。不指定就不写入 kind。","Optional. If left unspecified, kind is omitted."],
+  templateKindChanged:["所选节点类型已变更或移除。请重新打开模板选择。","The selected node type changed or was removed. Reopen the template to choose again."],
+  templateTitleInvalid:["标题须为一行纯文本，不可包含换行或控制字符。","The title must fit on one line without control characters."],
+  templateIdUsed:["节点 ID {id} 已使用，请换一个。","Node ID {id} is already in use. Choose another."],
+  templateIndex:["暂时无法核实 ID 是否唯一，未修改。请稍后重试。","Could not verify that the ID is unique. Nothing was changed. Try again shortly."],
+  templateFieldsChanged:["输入已变更。请再次点击插入。","The fields changed. Click Insert again."],
+  templateInsert:["插入","Insert"],
+  templateDone:["已插入节点 {id}。","Inserted node {id}."],
+  templateFailed:["未能插入节点模板：{message}","Could not insert the node template: {message}"],
   authorEditNote:["请在 Markdown 笔记的编辑视图里运行此命令。","Run this command in the editing view of a Markdown note."],
   authorSelection:["请取消选中文字或多光标，把光标放在要插入链接的正文处。","Clear the selection or extra cursors, then put the cursor where the link should go."],
   authorUnsafeCursor:["请把光标放到普通正文中，不要放在标题、属性、代码或已有链接里。","Put the cursor in ordinary body text, not in a heading, frontmatter, code or existing link."],
@@ -218,10 +241,8 @@ function graphText(settings,key,values={}){
 function graphTranslator(settings){return (key,values)=>graphText(settings,key,values);}
 const GRAPH_KIND_KEY=/^[a-z][a-z0-9-]{0,31}$/;
 const GRAPH_COLOR=/^#[0-9a-f]{6}$/i;
-const GRAPH_PRESETS=Object.freeze({
-  math:Object.freeze({name:"presetMath",proof:"proofMath",example:"exampleMath"}),
-  general:Object.freeze({name:"presetGeneral",proof:"proofGeneral",example:"exampleGeneral"})
-});
+const MATH_RELATION_LABELS=Object.freeze({proof:"proofMath",example:"exampleMath"});
+const STANDARD_RELATION_LABELS=Object.freeze({proof:"proofGeneral",example:"exampleGeneral"});
 const GRAPH_BUILTIN_KINDS=Object.freeze({
   theorem:{labelKey:"kindTheorem",color:"#3b82f6"},lemma:{labelKey:"kindLemma",color:"#8b5cf6"},
   proposition:{labelKey:"kindProposition",color:"#0891b2"},corollary:{labelKey:"kindCorollary",color:"#21a166"},
@@ -230,13 +251,22 @@ const GRAPH_BUILTIN_KINDS=Object.freeze({
 });
 const GRAPH_RELATION_KEYS=Object.freeze(["proof","related","method","note","example"]);
 const GRAPH_CUSTOM_KIND_LIMIT=64;
+function graphHasControls(text,includeLineSeparators=false){
+  for(let i=0;i<text.length;i++){
+    const code=text.charCodeAt(i);
+    if(code<32||code===127||(includeLineSeparators&&(code===0x2028||code===0x2029)))return true;
+  }
+  return false;
+}
 function graphLabel(value){
   if(typeof value!=="string")return "";
   const s=value.trim();
-  return s&&[...s].length<=40&&!/[\u0000-\u001f\u007f]/.test(s)?s:"";
+  return s&&[...s].length<=40&&!graphHasControls(s)?s:"";
+}
+function recognizesMathHeadings(settings){
+  return typeof settings?.inferMathHeadings==="boolean"?settings.inferMathHeadings:settings?.preset==="math";
 }
 function normalizeGraphSettings(raw){
-  const preset=typeof raw?.preset==="string"&&Object.hasOwn(GRAPH_PRESETS,raw.preset)?raw.preset:"math";
   const nodeKinds=Object.create(null),relationshipLabels=Object.create(null);
   const rawKinds=raw?.nodeKinds;
   if(rawKinds&&typeof rawKinds==="object"&&!Array.isArray(rawKinds)){
@@ -253,7 +283,12 @@ function normalizeGraphSettings(raw){
     if(label)relationshipLabels[key]=label;
   }
   const language=raw?.language==="en"?"en":"zh-CN";
-  return {language,preset,nodeKinds,relationshipLabels};
+  const defaults=Array.isArray(raw?.mathRelationLabels)?raw.mathRelationLabels:raw?.preset==="math"?Object.keys(MATH_RELATION_LABELS):[];
+  const mathRelationLabels=Object.keys(MATH_RELATION_LABELS).filter(key=>defaults.includes(key)&&!Object.hasOwn(relationshipLabels,key));
+  return {language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels};
+}
+function applyMathPreset(settings){
+  return normalizeGraphSettings({...settings,mathRelationLabels:Object.keys(MATH_RELATION_LABELS)});
 }
 function nodeKindInfo(kind,settings){
   const key=GRAPH_KIND_KEY.test(kind||"")?kind:"unknown";
@@ -264,18 +299,23 @@ function nodeKindInfo(kind,settings){
   }
   return {label:key,color:GRAPH_BUILTIN_KINDS.unknown.color};
 }
+function standardRelationshipLabel(kind,settings){
+  const key=Object.hasOwn(STANDARD_RELATION_LABELS,kind)?STANDARD_RELATION_LABELS[kind]:kind==="method"?"method":kind==="note"?"note":"related";
+  return graphText(settings,key);
+}
 function relationshipLabel(kind,settings){
   if(settings?.relationshipLabels&&Object.hasOwn(settings.relationshipLabels,kind))return settings.relationshipLabels[kind];
-  const preset=settings?.preset==="general"?GRAPH_PRESETS.general:GRAPH_PRESETS.math;
-  if(kind==="proof"||kind==="example")return graphText(settings,preset[kind]);
-  return graphText(settings,kind==="method"?"method":kind==="note"?"note":"related");
+  const math=Array.isArray(settings?.mathRelationLabels)?settings.mathRelationLabels.includes(kind):settings?.preset==="math";
+  if(math&&Object.hasOwn(MATH_RELATION_LABELS,kind))return graphText(settings,MATH_RELATION_LABELS[kind]);
+  return standardRelationshipLabel(kind,settings);
 }
 function parseFields(text,settings) {
   const tr=graphTranslator(settings);
   const data = Object.create(null);
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const m = /^(id|title|kind|depends_on|related_to|tags|source|evidence)\s*:\s*(.*?)\s*$/.exec(line);
+    // Older notes are read in place; their two old fields are folded into the remark below.
+    const m = /^(id|title|kind|depends_on|related_to|tags|remark|source|evidence)\s*:\s*(.*?)\s*$/.exec(line);
     if (!m) throw Error(tr("fieldsAllowed"));
     if (Object.hasOwn(data,m[1])) throw Error(tr("fieldDuplicate",{field:m[1]}));
     data[m[1]] = m[2];
@@ -293,14 +333,8 @@ function parseFields(text,settings) {
     if(!m||deps.includes(m[1])||related.some(r=>r.id===m[1])) throw Error(tr("relatedInvalid"));
     related.push({id:m[1],kind:m[2]||"related"});
   }
-  const evidence=Object.create(null);
-  for(const part of (data.evidence||"").split(";").map(x=>x.trim()).filter(Boolean)) {
-    const i=part.indexOf("@"), id=part.slice(0,i).trim(), proof=part.slice(i+1).trim();
-    if(i<1||!(deps.includes(id)||related.some(r=>r.id===id))||!proof) throw Error(tr("evidenceInvalid"));
-    if(Object.hasOwn(evidence,id)) throw Error(tr("evidenceDuplicate",{id}));
-    evidence[id]=proof;
-  }
-  return {id:data.id,title:data.title || data.id,...(data.kind?{kind:copyIndexText(data.kind)}:{}),deps,related,tags,source:data.source||"",evidence};
+  const remark=Object.hasOwn(data,"remark")?data.remark:[data.source,data.evidence].filter(Boolean).join(" · ");
+  return {id:data.id,title:data.title || data.id,...(data.kind?{kind:copyIndexText(data.kind)}:{}),deps,related,tags,remark:copyIndexText(remark)};
 }
 // Copy indexed slices so V8 cannot keep the full Markdown string alive.
 function copyIndexText(text){return text.split("").join("");}
@@ -309,6 +343,8 @@ function readPaperId(text){
   return copyIndexText(/^paper_id:\s*["']?([A-Za-z][A-Za-z0-9._-]*)["']?\s*$/m.exec(front)?.[1]||"");
 }
 function scan(text,path,settings) {
+  // Missing the exact fence tag means there can be no indexed blocks or scan errors.
+  if(!text.includes(TAG))return {nodes:[],errors:[]};
   const tr=graphTranslator(settings);
   const nodes=[],errors=[],paper=readPaperId(text);
   let heading="", fence=null;
@@ -336,11 +372,12 @@ function scan(text,path,settings) {
   if (fence?.tag===TAG) errors.push(tr("unclosedFence",{path,line:fence.line}));
   return {nodes,errors};
 }
-function makeIndex(notes,settings) {
+function makeIndex(notes,settings,cached=false) {
   const tr=graphTranslator(settings);
   const nodes=new Map(), duplicates=new Set(), errors=[];
-  for (const {text,path} of notes) {
-    const parsed=typeof text==="object" && text!==null ? text : scan(text,path,settings);
+  for (const note of notes) {
+    const text=note.text;
+    const parsed=cached?note.parsed:typeof text==="object"&&text!==null?text:scan(text,note.path,settings);
     errors.push(...parsed.errors);
     for (const n of parsed.nodes) {
       if (nodes.has(n.id)) duplicates.add(n.id);
@@ -349,28 +386,66 @@ function makeIndex(notes,settings) {
   }
   for (const id of duplicates) { nodes.delete(id); errors.push(tr("idDuplicate",{id})); }
   const tags=new Map(), usedBy=new Map(), papers=new Map(), crossByPaper=new Map(), relatedBy=new Map();
-  for(const n of nodes.values()) {
-    if(n.paper){if(!papers.has(n.paper))papers.set(n.paper,new Set());papers.get(n.paper).add(n.id);}
-    for(const tag of n.tags) { if(!tags.has(tag)) tags.set(tag,new Set()); tags.get(tag).add(n.id); }
-    for(const id of n.deps) { if(!usedBy.has(id)) usedBy.set(id,new Set()); usedBy.get(id).add(n.id); }
-    for(const r of n.related) {
-      if(!relatedBy.has(r.id))relatedBy.set(r.id,[]);
-      relatedBy.get(r.id).push({source:n.id,target:r.id,kind:r.kind});
-    }
+  // Node identity is final after duplicate removal; build reverse and cross indexes together.
+  function bridge(n,id,aux,kind){
+    const target=nodes.get(id);
+    if(!target?.paper||target.paper===n.paper)return;
+    const rel={source:n.id,target:target.id,aux,kind,bridge:true};
+    let outgoing=crossByPaper.get(n.paper);
+    if(!outgoing)crossByPaper.set(n.paper,outgoing=[]);
+    outgoing.push(rel);
+    let incoming=crossByPaper.get(target.paper);
+    if(!incoming)crossByPaper.set(target.paper,incoming=[]);
+    incoming.push(rel);
   }
-  for(const n of nodes.values()){
-    if(!n.paper)continue;
-    for(const e of [...n.deps.map(id=>({id,aux:false})),...n.related.map(r=>({id:r.id,aux:true,kind:r.kind}))]){
-      const target=nodes.get(e.id);
-      if(!target?.paper||target.paper===n.paper)continue;
-      const rel={source:n.id,target:target.id,aux:e.aux,kind:e.kind,bridge:true};
-      for(const paper of [n.paper,target.paper]){
-        if(!crossByPaper.has(paper))crossByPaper.set(paper,[]);
-        crossByPaper.get(paper).push(rel);
-      }
+  for(const n of nodes.values()) {
+    if(n.paper){
+      let group=papers.get(n.paper);
+      if(!group)papers.set(n.paper,group=new Set());
+      group.add(n.id);
+    }
+    for(const tag of n.tags){
+      let group=tags.get(tag);
+      if(!group)tags.set(tag,group=new Set());
+      group.add(n.id);
+    }
+    for(const id of n.deps){
+      let group=usedBy.get(id);
+      if(!group)usedBy.set(id,group=new Set());
+      group.add(n.id);
+      if(n.paper)bridge(n,id,false);
+    }
+    for(const r of n.related){
+      let group=relatedBy.get(r.id);
+      if(!group)relatedBy.set(r.id,group=[]);
+      group.push({source:n.id,target:r.id,kind:r.kind});
+      if(n.paper)bridge(n,r.id,true,r.kind);
     }
   }
   return {nodes,duplicates,errors,tags,usedBy,papers,crossByPaper,relatedBy};
+}
+// An edited file can reuse the ordered reverse indexes if its exact graph contribution is unchanged.
+function updateIndexMetadata(previous,changes) {
+  const replacements=[];
+  const same=(a,b)=>a.length===b.length&&a.every((value,i)=>value===b[i]);
+  let remaining=128;
+  for(const [before,after] of changes){
+    if(!before||before.errors.length||after.errors.length||before.nodes.length!==after.nodes.length)return null;
+    remaining-=after.nodes.length;
+    if(remaining<0)return null;
+    for(const [i,next] of after.nodes.entries()){
+      const old=before.nodes[i];
+      if(old.id!==next.id||old.paper!==next.paper||old.path!==next.path||
+         !same(old.tags,next.tags)||!same(old.deps,next.deps)||old.related.length!==next.related.length||
+         !old.related.every((r,j)=>r.id===next.related[j].id&&r.kind===next.related[j].kind))return null;
+      if(old.heading!==next.heading||old.title!==next.title||old.kind!==next.kind||old.remark!==next.remark)
+        replacements.push(next);
+    }
+  }
+  if(!replacements.length)return {...previous};
+  const nodes=new Map(previous.nodes);
+  for(const next of replacements)nodes.set(next.id,next);
+  return {...previous,nodes};
 }
 function subgraph(index,root,limit=Infinity,maxNodes=Infinity,relations="proof") {
   const depths=new Map([[root,0]]), edges=[], queue=[root];
@@ -416,7 +491,7 @@ function button(parent,label,fn) {
 }
 function nodeKind(n,settings){
   if(n?.kind)return GRAPH_KIND_KEY.test(n.kind)?n.kind:"unknown";
-  if(settings?.preset==="general")return "unknown";
+  if(!recognizesMathHeadings(settings))return "unknown";
   const h=(n?.heading||"").trim(),t=(n?.title||"").trim();
   for(const text of [h,t]){
     const eng=/^(theorem|lemma|proposition|corollary|definition|example|remark)\b/i.exec(text);
@@ -698,13 +773,25 @@ class SourceReader{
     const gen=this.cancel();
     if(gen!==this.rev)return;
     this.header.empty();this.body.empty();this.body.scrollTop=0;
-    this.header.createEl("strong",{text:n?.title||n?.label||n?.heading||this.tr("readerTitle")});
+    const title=n?.title||n?.label||n?.heading||this.tr("readerTitle");
+    this.header.createEl("strong",{text:title===n?.heading?graphHeadingDisplay(title):title});
     if(!n?.path||!n.heading){this.body.createEl("p",{text:this.tr("readerHeadingMissing")});return;}
     const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
-    if(n.source)actions.createSpan({text:n.source});
+    if(n.remark)this.header.createEl("p",{text:this.tr("remarkPrefix")+n.remark});
     button(actions,this.tr("readerOpen"),async()=>{
-      try{await this.app.workspace.openLinkText(n.path+"#"+n.heading,n.path,true);}
-      catch(e){new Notice(this.tr("readerOpenFail")+e.message);}
+      try{
+        let heading=n.heading;
+        if(graphHeadingDisplay(heading)!==heading||graphHeadingHasMath(heading)){
+          const file=this.app.vault.getAbstractFileByPath(n.path);
+          if(file?.extension!=="md")throw Error(this.tr("readerFileGone"));
+          const mtime=file.stat?.mtime,text=await this.app.vault.cachedRead(file);
+          if(gen!==this.rev)return;
+          const match=file.path===n.path&&file.stat?.mtime===mtime&&graphAuthorTarget(text,n.path,n);
+          heading=match&&graphAuthorAnchor(this.app,file,match);
+          if(!heading)throw Error(this.tr("readerHeadingGone")+n.heading);
+        }
+        if(gen===this.rev)await this.app.workspace.openLinkText(n.path+"#"+heading,n.path,true);
+      }catch(e){if(gen===this.rev)new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
     });
     const pending=this.body.createEl("p",{text:this.tr("readerLoading")});
     try{
@@ -786,15 +873,9 @@ class NodeGraphSurface {
         detail.createEl("p",{text:this.index.duplicates.has(this.selected)?tr("nodeDuplicate"):tr("nodeUnresolved"),cls:"mg-warning"});
         this.reader.clear();return;
       }
-      if(n.source) detail.createEl("p",{text:tr("sourcePrefix")+n.source});
       if(n.tags.length) detail.createEl("p",{text:tr("tagsPrefix")+n.tags.join(" · ")});
       const back=this.index.usedBy.get(n.id);
       if(back?.size) detail.createEl("p",{text:tr("usedByPrefix")+[...back].join(tr("sepList"))});
-      const evidence=n.deps.filter(id=>n.evidence[id]);
-      if(evidence.length) {
-        const ul=detail.createEl("ul");
-        for(const id of evidence) ul.createEl("li",{text:id+"："+n.evidence[id]});
-      }
       const actions=detail.createDiv({cls:"mg-controls"});
       if(n.id!==this.root) button(actions,tr("focusNode"),()=>this.focusNode(n.id));
       const reader=this.reader;
@@ -913,10 +994,10 @@ function chapterAnchors(nodes){
 function asOverviewNode(n,settings){
   const kind={Lemma:"kindLemma",Theorem:"kindTheorem",Corollary:"kindCorollary",Definition:"kindDefinition",Remark:"kindRemarkShort",Example:"kindExampleCompact",Proposition:"kindProposition"};
   const h=/^(Lemma|Theorem|Corollary|Definition|Remark|Example|Proposition)\s+(([IVX]+|\d+)\.(\d+))$/.exec(n.heading);
-  const type=nodeKind(n,settings), compatible=h&&!n.kind&&settings?.preset!=="general";
+  const type=nodeKind(n,settings), compatible=h&&!n.kind&&recognizesMathHeadings(settings);
   const compact=compatible?(settings?.nodeKinds?.[type]?.label||graphText(settings,kind[h[1]]))+" "+h[2]:n.title;
   return {id:n.id,paper:n.paper,kind:type,section:h?.[3]||overviewChapter(n),code:h?.[2]||n.id,label:compact,
-    title:n.title,path:n.path,heading:n.heading,source:n.source,
+    title:n.title,path:n.path,heading:n.heading,remark:n.remark,
     target:n.path+(n.heading?"#"+n.heading:"")};
 }
 function overviewAcrossPapers(index,paper,max=38,relations="all"){
@@ -946,7 +1027,7 @@ function overviewAcrossPapers(index,paper,max=38,relations="all"){
     for(const e of [...n.deps.map(id=>({id,aux:false})),...n.related.map(r=>({id:r.id,aux:true,kind:r.kind}))]){
       if(!visible.has(e.id)||(relations==="proof"&&e.aux))continue;
       const bridge=index.nodes.get(e.id).paper!==n.paper;
-      links.push({source:id,target:e.id,aux:e.aux,kind:e.kind,bridge,evidence:n.evidence[e.id]||""});
+      links.push({source:id,target:e.id,aux:e.aux,kind:e.kind,bridge});
     }
   }
   return {nodes,links,outside:[],papers,dropped,contextClipped};
@@ -976,31 +1057,41 @@ function directCounts(nodes,links){
   return counts;
 }
 function graphRadius(n){return Math.min(24,8+4.6*Math.sqrt(n));}
-function graphLayout(nodes,links){
+function graphLayout(nodes,links,counts=directCounts(nodes,links)){
   const anchor=chapterAnchors(nodes);
-  const pos=new Map(), counts=directCounts(nodes,links);
+  const pos=new Map();
   const groups=[...new Set(nodes.filter(n=>n.group!==undefined).map(n=>n.group))];
   for(const [i,n] of nodes.entries()){
     const [cx,cy]=groups.length>1?[208+(520*n.group)/(groups.length-1),320]:anchor(n);
     const angle=i*2.39996, radius=35+(i%7)*9;
     pos.set(n.id,{x:cx+radius*Math.cos(angle),y:cy+radius*Math.sin(angle),cx,cy,r:graphRadius(counts.get(n.id))});
   }
+  // Resolve spring endpoints once; the relaxation order stays the same.
+  const points=[...pos.values()];
+  const from=links.map(e=>pos.get(e.source)),to=links.map(e=>pos.get(e.target));
   for(let k=0;k<145;k++){
-    for(const n of nodes){const p=pos.get(n.id);p.fx=(p.cx-p.x)*.017;p.fy=(p.cy-p.y)*.014;}
-    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
-      const p=pos.get(nodes[i].id),q=pos.get(nodes[j].id);
-      let dx=q.x-p.x,dy=q.y-p.y;
-      if(Math.abs(dx)+Math.abs(dy)<.001){dx=1;dy=.3;}
-      const d=Math.max(8,Math.hypot(dx,dy)), min=43+p.r+q.r,push=4900/(d*d)+(d<min?(min-d)*.59:0);
-      p.fx-=push*dx/d;p.fy-=push*dy/d;q.fx+=push*dx/d;q.fy+=push*dy/d;
+    for(const p of points){p.fx=(p.cx-p.x)*.017;p.fy=(p.cy-p.y)*.014;}
+    // Keep each pair's arithmetic order, but update the current node's totals only once.
+    for(let i=0;i<points.length;i++){
+      const p=points[i],px=p.x,py=p.y,reach=43+p.r;
+      let fx=p.fx,fy=p.fy;
+      for(let j=i+1;j<points.length;j++){
+        const q=points[j];
+        let dx=q.x-px,dy=q.y-py;
+        if(Math.abs(dx)+Math.abs(dy)<.001){dx=1;dy=.3;}
+        const d=Math.max(8,Math.hypot(dx,dy)),min=reach+q.r,push=4900/(d*d)+(d<min?(min-d)*.59:0);
+        const x=push*dx/d,y=push*dy/d;
+        fx-=x;fy-=y;q.fx+=x;q.fy+=y;
+      }
+      p.fx=fx;p.fy=fy;
     }
-    for(const e of links){
-      const p=pos.get(e.source),q=pos.get(e.target),dx=q.x-p.x,dy=q.y-p.y,d=Math.max(1,Math.hypot(dx,dy));
-      const force=(d-(p.cx===q.cx?79:139))*(e.aux ? .012 : .024);
+    for(let i=0;i<links.length;i++){
+      const p=from[i],q=to[i],dx=q.x-p.x,dy=q.y-p.y,d=Math.max(1,Math.hypot(dx,dy));
+      const force=(d-(p.cx===q.cx?79:139))*(links[i].aux ? .012 : .024);
       p.fx+=force*dx/d;p.fy+=force*dy/d;q.fx-=force*dx/d;q.fy-=force*dy/d;
     }
     const cool=.72*(1-k/180);
-    for(const p of pos.values()){p.x=Math.max(46,Math.min(906,p.x+Math.max(-17,Math.min(p.fx,17))*cool));p.y=Math.max(45,Math.min(597,p.y+Math.max(-17,Math.min(p.fy,17))*cool));}
+    for(const p of points){p.x=Math.max(46,Math.min(906,p.x+Math.max(-17,Math.min(p.fx,17))*cool));p.y=Math.max(45,Math.min(597,p.y+Math.max(-17,Math.min(p.fy,17))*cool));}
   }
   return pos;
 }
@@ -1167,12 +1258,11 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   const request=src.trim().match(/^paper:\s*([A-Za-z][A-Za-z0-9._-]*)(?:\r?\nscope:\s*(cross))?$/);
   const paper=request?.[1], cross=request?.[2]==="cross";
   if(!paper)throw Error(graphText(startSettings,"overviewConfig"));
-  const path=ctx.sourcePath||"";
   const data=await getIndex(), settings=data.settings??startSettings,tr=graphTranslator(settings);
   if(ctx.isCurrent&&!ctx.isCurrent())return;
   const {nodes,links,outside,papers,dropped}=cross?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
   const counts=directCounts(nodes,links);
-  const rawLayout=graphLayout(nodes,links);
+  const rawLayout=graphLayout(nodes,links,counts);
   const featured=[];
   for(const {id} of [...nodes].sort((a,b)=>counts.get(b.id)-counts.get(a.id)||a.id.localeCompare(b.id))){
     const p=rawLayout.get(id);
@@ -1349,7 +1439,7 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
           const fromId=e.aux?e.source:e.target,toId=e.aux?e.target:e.source;
           const from=nodes.find(n=>n.id===fromId),to=nodes.find(n=>n.id===toId);
           const connector=hasRelationArrow(e.kind)?"→":"—";
-          list.createEl("li",{text:`${from?.paper} ${from?.label} ${connector} ${to?.paper} ${to?.label} · ${relationshipLabel(e.kind||"proof",settings)}${e.evidence?" · "+e.evidence:""}`});
+          list.createEl("li",{text:`${from?.paper} ${from?.label} ${connector} ${to?.paper} ${to?.label} · ${relationshipLabel(e.kind||"proof",settings)}`});
         }
       }
     }
@@ -1437,11 +1527,12 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
     showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
   });
   button(controls,tr("reread"),async()=>{
+    if(ctx.isCurrent&&!ctx.isCurrent())return;
     if(ctx.releaseGraph)ctx.releaseGraph();
     else{stopOverviewMotion();clearArrangeUndo();sizeObserver?.disconnect();reader.dispose();}
     el.empty();
     try { await showPaperGraph(app,el,ctx,src,getIndex,settings); }
-    catch(e){el.createEl("p",{text:tr("overviewError")+e.message,cls:"mg-warning"});}
+    catch(e){if(!ctx.isCurrent||ctx.isCurrent())el.createEl("p",{text:tr("overviewError")+e.message,cls:"mg-warning"});}
   });
   const labelButton=button(controls,tr("allLabels"),()=>{
     allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();
@@ -1472,7 +1563,7 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   if(outside.length)pane.createEl("p",{text:tr("outsideTargets",{count:outside.length}),cls:"mg-overview-status"});
   for(const e of links){
     const l=svg(layer,"line",{class:"mg-overview-edge"+(e.aux?" aux":"")+(e.bridge?" bridge":""),"marker-end":hasRelationArrow(e.kind)?(e.bridge?bridgeMarker:e.aux?auxMarker:solidMarker):"none"});
-    svg(l,"title",{},relationshipLabel(e.kind||"proof",settings)+(e.evidence?" · "+e.evidence:""));
+    svg(l,"title",{},relationshipLabel(e.kind||"proof",settings));
     const record={e,l};lines.push(record);
     for(const id of (e.source===e.target?[e.source]:[e.source,e.target])){
       if(!incident.has(id))incident.set(id,[]);
@@ -1489,7 +1580,7 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
     svg(g,"circle",{r:Math.max(r+4,17),class:"mg-hit",fill:"transparent","aria-hidden":"true"});
     svg(g,"circle",{r,"data-incoming":counts.get(n.id),class:"mg-dot"});
     const label=svg(g,"text",{"text-anchor":"middle",y:r+16},shortGraphText(n.label,14));
-    label.style.fontSize=(11+(r-8)*.24)+"px";
+    label.style.setProperty("--mg-base-label-size",(11+(r-8)*.24)+"px");
     vertices.set(n.id,g);
     g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id);});
     g.addEventListener("pointerleave",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(pinned);});
@@ -1564,18 +1655,18 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   }
 }
 
-const QUERY_API=1;
+const QUERY_API=2;
 function queryError(code,message){return {apiVersion:QUERY_API,ok:false,code,message};}
 function serializeNode(index,id,depth){
   const n=index.nodes.get(id);
   if(!n)return {id,missing:true,...(depth===undefined?{}:{depth})};
   return {id,title:n.title,type:nodeKind(n,index.settings),paper:n.paper,path:n.path,heading:n.heading,
-    source:n.source,tags:[...n.tags],...(depth===undefined?{}:{depth})};
+    remark:n.remark,tags:[...n.tags],...(depth===undefined?{}:{depth})};
 }
 function serializeEdge(index,source,target){
   const a=index.nodes.get(source),b=index.nodes.get(target);
   const r=a?.related.find(x=>x.id===target);
-  return {source,target,type:r?.kind||"proof",crossPaper:!!(a?.paper&&b?.paper&&a.paper!==b.paper),evidence:a?.evidence[target]||""};
+  return {source,target,type:r?.kind||"proof",crossPaper:!!(a?.paper&&b?.paper&&a.paper!==b.paper)};
 }
 function queryGraph(index,request){
   if(!request||typeof request!=="object"||Array.isArray(request))return queryError("INVALID_REQUEST","Pass a query object.");
@@ -1663,6 +1754,7 @@ class PaperGraphView extends ItemView{
     const ctx={
       sourcePath:this.sourcePath,
       isCurrent:()=>rev===this.revision,
+      releaseGraph:()=>{if(rev===this.revision)this.clearGraphChild();},
       addChild:child=>{
         if(rev!==this.revision)return;
         this.clearGraphChild();this.renderChild=this.addChild(child);
@@ -1718,6 +1810,7 @@ class QuickGraphModal extends Modal{
     const ctx={
       sourcePath:choice.sourcePath,
       isCurrent:()=>this.opened&&rev===this.rev,
+      releaseGraph:()=>{if(this.opened&&rev===this.rev)this.clearGraphChild();},
       addChild:child=>{
         if(!this.opened||rev!==this.rev)return;
         this.clearGraphChild();this.graphChild=child;child.load();
@@ -1744,14 +1837,18 @@ class MathGraphSettingsTab extends PluginSettingTab{
           catch(e){d.setValue(plugin.settings.language);new Notice(tr("languageSave")+e.message);}
         });
       });
-    new Setting(el).setName(tr("preset")).setDesc(tr("presetHelp"))
-      .addDropdown(d=>{
-        for(const [key,preset] of Object.entries(GRAPH_PRESETS))d.addOption(key,tr(preset.name));
-        d.setValue(settings.preset).onChange(async key=>{
-          try{await plugin.updateGraphSettings(s=>({...s,preset:key}));}
-          catch(e){d.setValue(plugin.settings.preset);new Notice(tr("presetSaveFail")+e.message);}
+    new Setting(el).setName(tr("mathHeadingDetection")).setDesc(tr("mathHeadingHelp"))
+      .addToggle(t=>{
+        t.setValue(settings.inferMathHeadings).onChange(async enabled=>{
+          try{await plugin.updateGraphSettings(s=>({...s,inferMathHeadings:enabled}));}
+          catch(e){t.setValue(plugin.settings.inferMathHeadings);new Notice(tr("graphSettingsSaveFail")+e.message);}
         });
       });
+    new Setting(el).setName(tr("mathPreset")).setDesc(tr("mathPresetHelp"))
+      .addButton(b=>b.setButtonText(tr("mathPresetApply")).onClick(async()=>{
+        try{await plugin.updateGraphSettings(applyMathPreset);new Notice(tr("mathPresetApplied"));}
+        catch(e){new Notice(tr("graphSettingsSaveFail")+e.message);}
+      }));
     new Setting(el).setName(tr("nodeTypes")).setDesc(tr("kindHelp"))
       .addButton(b=>b.setButtonText(tr("manageKinds")).onClick(()=>new GraphKindsModal(plugin).open()));
     new Setting(el).setName(tr("relationNames")).setDesc(tr("relationNamesHelp"))
@@ -1832,13 +1929,14 @@ class GraphKindEditor extends Modal{
 class GraphRelationNamesModal extends Modal{
   constructor(plugin){super(plugin.app);this.plugin=plugin;this.saving=false;}
   onOpen(){
-    const el=this.contentEl, settings=this.plugin.settings,tr=graphTranslator(settings),values={...settings.relationshipLabels};
+    const el=this.contentEl, settings=this.plugin.settings,tr=graphTranslator(settings),values=Object.create(null),edited=new Set();
     el.createEl("h2",{text:tr("relationNames")});
     el.createEl("p",{text:tr("nameHelp")});
     for(const key of GRAPH_RELATION_KEYS){
-      const fallback=relationshipLabel(key,{preset:settings.preset,language:settings.language});
+      const fallback=standardRelationshipLabel(key,settings);
+      values[key]=settings.relationshipLabels[key]||(settings.mathRelationLabels.includes(key)?relationshipLabel(key,settings):"");
       new Setting(el).setName(fallback).setDesc(key==="proof"?tr("proofField"):key==="related"?tr("relatedField"):"related_to @"+key)
-        .addText(t=>t.setPlaceholder(fallback).setValue(values[key]||"").onChange(v=>{values[key]=v;}));
+        .addText(t=>t.setPlaceholder(fallback).setValue(values[key]).onChange(v=>{values[key]=v;edited.add(key);}));
     }
     const message=el.createEl("p",{cls:"mg-warning"});message.setAttribute("aria-live","polite");
     new Setting(el).addButton(b=>b.setButtonText(tr("save")).onClick(async()=>{
@@ -1847,7 +1945,14 @@ class GraphRelationNamesModal extends Modal{
         if(values[key]?.trim()&&!graphLabel(values[key])){message.textContent=tr("invalidRelationName");return;}
       }
       this.saving=true;
-      try{await this.plugin.updateGraphSettings(s=>({...s,relationshipLabels:{...values}}));this.close();}
+      try{
+        await this.plugin.updateGraphSettings(s=>{
+          const names={...s.relationshipLabels};
+          for(const key of edited)names[key]=values[key];
+          return {...s,relationshipLabels:names,mathRelationLabels:s.mathRelationLabels.filter(key=>!edited.has(key))};
+        });
+        this.close();
+      }
       catch(e){message.textContent=e.message;}
       finally{this.saving=false;}
     }));
@@ -1955,10 +2060,71 @@ function graphAuthorOutline(text){
   }
   return {rows,headings,fences,opaque,math,body,brokenFront:front&&frontEnd<0};
 }
+// Keep raw headings and IDs unchanged; only pair emphasis for display and link matching.
+function graphHeadingDisplay(heading){
+  if(!/[*_]/.test(heading))return heading;
+  const {ranges}=graphAuthorMathRow(heading,0);
+  const escaped=at=>{
+    let i=at;while(i>0&&heading[i-1]==="\\")i--;
+    return (at-i)%2===1;
+  };
+  const ticks=[...heading.matchAll(/\x60+/g)];
+  for(let i=0;i<ticks.length;i++){
+    const {index:from,0:tick}=ticks[i];
+    if(escaped(from)||ranges.some(([a,b])=>from>=a&&from<b))continue;
+    const end=ticks.findIndex((m,j)=>j>i&&m[0]===tick);
+    if(end<0)continue;
+    ranges.push([from,ticks[end].index+tick.length]);i=end;
+  }
+  const opaque=at=>ranges.some(([from,to])=>at>=from&&at<to);
+  // Do not infer emphasis across links/images or HTML.
+  if([...heading.matchAll(/[\x60[\]<>]/g)].some(m=>!opaque(m.index)))return heading;
+  const punct=c=>/^[\p{P}!-/:-@[-\x60{-~]$/u.test(c);
+  const before=i=>i?(String.fromCodePoint(heading.codePointAt(/[\uDC00-\uDFFF]/.test(heading[i-1])?Math.max(0,i-2):i-1))):"";
+  const after=i=>i<heading.length?String.fromCodePoint(heading.codePointAt(i)):"";
+  const space=c=>!c||/\s/u.test(c);
+  const marks=[...heading.matchAll(/\*+|_+/g)].filter(m=>!escaped(m.index)&&!opaque(m.index));
+  if(marks.length>128)return heading;
+  const stack=[],runs=[];
+  for(const {index:at,0:mark} of marks){
+    const end=at+mark.length,prev=before(at),next=after(end),star=mark[0]==="*";
+    const left=!space(next)&&(!punct(next)||space(prev)||punct(prev));
+    const right=!space(prev)&&(!punct(prev)||space(next)||punct(next));
+    const canOpen=left&&(star||!right||punct(prev));
+    const canClose=right&&(star||!left||punct(next));
+    const close={at,end,star,canOpen,canClose,size:mark.length,openUsed:0,closeUsed:0};
+    const leftOver=r=>r.size-r.openUsed-r.closeUsed;
+    runs.push(close);
+    while(canClose&&leftOver(close)>0){
+      let i=stack.length-1;
+      for(;i>=0;i--){
+        const open=stack[i];
+        const ruleOfThree=(open.canClose||canOpen)&&(open.size+close.size)%3===0&&(open.size%3||close.size%3);
+        if(open.star===star&&!ruleOfThree)break;
+      }
+      if(i<0)break;
+      const open=stack[i],used=Math.min(leftOver(open),leftOver(close))>=2?2:1;
+      open.openUsed+=used;close.closeUsed+=used;
+      stack.length=i+(leftOver(open)>0?1:0);
+    }
+    if(canOpen&&leftOver(close)>0)stack.push(close);
+  }
+  let out="",at=0;
+  for(const r of runs){
+    if(!r.openUsed&&!r.closeUsed)continue;
+    out+=heading.slice(at,r.at)+heading.slice(r.at+r.closeUsed,r.end-r.openUsed);
+    at=r.end;
+  }
+  return at?out+heading.slice(at):heading;
+}
+function graphHeadingHasMath(heading){
+  return heading.includes("$")&&graphAuthorMathRow(heading,0).ranges.some(([from,to])=>
+    heading[from]==="$"&&Number.isFinite(to)&&heading[to-1]==="$");
+}
 function graphAuthorHeadingKey(s){return s.trim().replace(/\s+/g," ").normalize("NFC").toLowerCase();}
 function graphAuthorHeadingMatches(outline,name){
-  const key=graphAuthorHeadingKey(name);
-  return outline.headings.filter(h=>graphAuthorHeadingKey(h.name)===key);
+  const key=graphAuthorHeadingKey(graphHeadingDisplay(name));
+  return outline.headings.filter(h=>graphAuthorHeadingKey(graphHeadingDisplay(h.name))===key);
 }
 function graphAuthorInFence(outline,line){
   return outline.fences.some(f=>line>=f.start&&line<=(f.end??outline.rows.length));
@@ -2008,17 +2174,47 @@ function graphAuthorSource(text,path,cursor,settings){
 }
 function graphAuthorTarget(text,path,target,settings){
   const outline=graphAuthorOutline(text);
-  if(outline.brokenFront||!target.heading||/[\[\]#|\\<>\x60*\r\n]|\^\s*/u.test(target.heading))
-    return false;
+  if(outline.brokenFront||!target.heading)return null;
   const matches=graphAuthorHeadingMatches(outline,target.heading);
-  if(matches.length!==1||matches[0].setext||matches[0].blocks.length!==1||matches[0].blocks[0].end===null)return false;
+  if(matches.length!==1||matches[0].setext||matches[0].blocks.length!==1||matches[0].blocks[0].end===null)return null;
   const nodes=scan(text,path,settings).nodes.filter(n=>n.id===target.id);
-  return nodes.length===1&&graphAuthorHeadingKey(nodes[0].heading)===graphAuthorHeadingKey(matches[0].name);
+  return nodes.length===1&&graphAuthorHeadingKey(nodes[0].heading)===graphAuthorHeadingKey(matches[0].name)
+    ?{heading:matches[0],headings:outline.headings}:null;
+}
+function graphAuthorAnchor(app,file,{heading,headings}){
+  const raw=heading.name,label=graphHeadingDisplay(raw),math=graphHeadingHasMath(raw);
+  const safe=s=>s&&!/[[\]#|\\<>\x60^]/u.test(s)&&!graphHasControls(s);
+  const clean=s=>safe(s)&&!s.includes("*");
+  if(raw===label&&!math)return clean(raw)?raw:"";
+  const cache=app.metadataCache?.getFileCache?.(file);
+  const native=typeof resolveSubpath==="function"&&Array.isArray(cache?.headings);
+  if(!native)return !math&&clean(label)?label:"";
+  const key=s=>{
+    const display=graphHeadingDisplay(s);
+    return graphAuthorHeadingKey(typeof stripHeading==="function"?stripHeading(display):display);
+  };
+  const line=heading.line, intended=key(raw);
+  const cached=cache.headings.filter(h=>h.position?.start?.line===line);
+  if(cached.length!==1||typeof cached[0].heading!=="string"||key(cached[0].heading)!==intended)return "";
+  if(headings.filter(h=>key(h.name)===intended).length!==1)return "";
+  const hostHeading=cached[0].heading, candidates=new Set([label,graphHeadingDisplay(hostHeading)]);
+  for(const s of [label,hostHeading]){
+    if(typeof stripHeadingForLink==="function")candidates.add(stripHeadingForLink(s));
+    if(typeof stripHeading==="function")candidates.add(stripHeading(s));
+  }
+  candidates.add(hostHeading);
+  for(const anchor of candidates){
+    // A remaining asterisk must be actual paired emphasis, not guessed literal markup.
+    if(!safe(anchor)||key(anchor)!==intended||(anchor.includes("*")&&graphHeadingDisplay(anchor).includes("*")))continue;
+    const resolved=resolveSubpath(cache,"#"+anchor);
+    if(resolved?.type==="heading"&&resolved.current?.position?.start?.line===line)return anchor;
+  }
+  return "";
 }
 function graphAuthorWiki(app,sourcePath,target){
   const heading="#"+target.heading;
   if(sourcePath===target.path)return "[["+heading+"]]";
-  if(!target.path.endsWith(".md")||/[\[\]#|\\<>\r\n]/.test(target.path))return "";
+  if(!target.path.endsWith(".md")||/[[\]#|\\<>\r\n]/.test(target.path))return "";
   const stem=target.path.slice(0,-3),from=sourcePath.split("/").slice(0,-1),to=stem.split("/");
   let common=0;
   while(common<from.length&&common<to.length&&from[common]===to[common])common++;
@@ -2111,10 +2307,9 @@ async function finishGraphAuthoring(plugin,capture,kind,chosen){
   const mtime=file.stat?.mtime;
   const targetText=target.path===capture.path?capture.text:await app.vault.cachedRead(file);
   if(!graphAuthorStillCurrent(plugin,capture)){graphAuthorNotice(plugin,"authorChanged");return;}
-  if(file.path!==target.path||file.stat?.mtime!==mtime||!graphAuthorTarget(targetText,target.path,target,plugin.settings)){
-    graphAuthorNotice(plugin,"authorTargetChanged");return;
-  }
-  const wiki=graphAuthorWiki(app,capture.path,target);
+  const matched=file.path===target.path&&file.stat?.mtime===mtime&&graphAuthorTarget(targetText,target.path,target,plugin.settings);
+  const anchor=matched&&graphAuthorAnchor(app,file,matched);
+  const wiki=anchor&&graphAuthorWiki(app,capture.path,{...target,heading:anchor});
   if(!wiki){graphAuthorNotice(plugin,"authorTargetChanged");return;}
   const planned=graphAuthorChange(capture.source,capture.caret,kind,target.id,wiki);
   if(planned.error){graphAuthorNotice(plugin,planned.error);return;}
@@ -2143,10 +2338,156 @@ async function openGraphAuthoring(plugin,editor,ctx){
   const failure=e=>graphAuthorNotice(plugin,"authorFailed",{message:e?.message??String(e)});
   new GraphAuthorPicker(plugin,"authorChooseKind",["proof","note"],kind=>graphText(plugin.settings,kind==="proof"?"authorDependency":"authorReference"),kind=>{
     if(!graphAuthorStillCurrent(plugin,capture)){graphAuthorNotice(plugin,"authorChanged");return;}
-    new GraphAuthorPicker(plugin,"authorChooseTarget",targets,n=>n.title+" · "+n.path+"#"+n.heading,target=>{
+    new GraphAuthorPicker(plugin,"authorChooseTarget",targets,n=>
+      (n.title===n.heading?graphHeadingDisplay(n.title):n.title)+" · "+n.path+"#"+graphHeadingDisplay(n.heading),target=>{
       void finishGraphAuthoring(plugin,capture,kind,target).catch(failure);
     }).open();
   }).open();
+}
+function graphTemplateSource(text,caret){
+  const outline=graphAuthorOutline(text),row=outline.rows[caret.line];
+  if(outline.brokenFront||caret.line<outline.body||typeof row!=="string"||
+    !Number.isInteger(caret.ch)||caret.ch<0||caret.ch>row.length||
+    outline.opaque.has(caret.line)||graphAuthorInFence(outline,caret.line)||
+    graphAuthorUnsafeInline(row,caret.ch)||graphAuthorUnsafeMath(outline,caret.line,caret.ch))
+    return {error:"templateUnsafe"};
+  let heading=null;
+  for(const h of outline.headings){if(h.line>caret.line)break;heading=h;}
+  if(!heading||heading.setext||!heading.name||/^#+$/.test(heading.name))return {error:"templateHeading"};
+  if(graphAuthorHeadingMatches(outline,heading.name).length!==1)return {error:"authorAmbiguous"};
+  if(heading.blocks.length)return {error:"templateExists"};
+  if(graphAuthorUnsafeMath(outline,heading.line,outline.rows[heading.line].length))return {error:"templateUnsafe"};
+  const ids=new Set();
+  for(const f of outline.fences){
+    if(f.tag!==TAG)continue;
+    for(let i=f.start+1;i<(f.end??outline.rows.length);i++){
+      const id=/^\s*id\s*:\s*(.*?)\s*$/.exec(outline.rows[i])?.[1];
+      if(ID.test(id||""))ids.add(id);
+    }
+  }
+  return {heading,outline,ids};
+}
+function graphTemplateHasId(index,source,id){
+  return index.nodes.has(id)||index.duplicates.has(id)||source.ids.has(id);
+}
+function graphTemplateSuggestedId(index,source){
+  const slug=source.heading.name.normalize("NFKD").replace(/\p{M}/gu,"").toUpperCase()
+    .replace(/[^A-Z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,36).replace(/-+$/g,"");
+  const stem=slug?"NODE-"+slug:"NODE";
+  const available=id=>!graphTemplateHasId(index,source,id)&&!index.usedBy.has(id)&&!index.relatedBy.has(id);
+  if(slug&&available(stem))return stem;
+  const nonce=window.crypto?.randomUUID?.().slice(0,8)||Math.random().toString(36).slice(2,10)||"new";
+  const base=stem+"-"+nonce;
+  let id=base,n=2;
+  while(!available(id))id=base+"-"+n++;
+  return id;
+}
+async function graphTemplateFreshIndex(plugin,capture){
+  // An already-running refresh may predate an unrelated vault change.
+  for(let attempt=0;attempt<2;attempt++){
+    if(!graphAuthorStillCurrent(plugin,capture))return {error:"authorChanged"};
+    const index=await plugin.getIndex();
+    if(!graphAuthorStillCurrent(plugin,capture))return {error:"authorChanged"};
+    if(plugin.snapshotGeneration===plugin.generation)return {index};
+  }
+  return {error:"templateIndex"};
+}
+function graphTemplateKinds(settings){
+  const custom=Object.keys(settings.nodeKinds).filter(key=>!Object.hasOwn(GRAPH_BUILTIN_KINDS,key)).sort();
+  const builtIn=Object.keys(GRAPH_BUILTIN_KINDS).filter(key=>key!=="unknown");
+  return new Map([...custom,...builtIn].map(key=>[key,nodeKindInfo(key,settings)]));
+}
+function graphTemplateEdit(capture,id,title,kind,remark,settings){
+  const {source:{heading,outline},text,path}=capture,{rows}=outline;
+  const from={line:heading.line,ch:rows[heading.line].length};
+  // Use the note's first line-ending convention; never replace existing bytes.
+  const firstNewline=text.indexOf("\n"),eol=firstNewline>0&&text[firstNewline-1]==="\r"?"\r\n":"\n";
+  const fence=String.fromCharCode(96).repeat(3);
+  const template=["","",fence+TAG,"id: "+id,"title: "+title,...(kind?["kind: "+kind]:[]),...(remark?["remark: "+remark]:[]),fence].join(eol)
+    +(rows[heading.line+1]?.trim()?eol:"");
+  let start=0;
+  for(let line=0;line<from.line;line++)start=text.indexOf("\n",start)+1;
+  const offset=start+from.ch;
+  const candidate=text.slice(0,offset)+template+text.slice(offset);
+  const nodes=scan(candidate,path,settings).nodes.filter(n=>n.id===id);
+  if(nodes.length!==1||nodes[0].heading!==heading.name||nodes[0].title!==title||(nodes[0].kind||"")!==kind||nodes[0].remark!==remark)return null;
+  return {from,text:template};
+}
+class GraphNodeTemplateModal extends Modal{
+  constructor(plugin,capture,id){super(plugin.app);this.plugin=plugin;this.capture=capture;this.suggestedId=id;this.opened=false;this.busy=false;}
+  onOpen(){
+    this.opened=true;
+    const {plugin,capture,contentEl:el}=this,tr=graphTranslator(plugin.settings),
+      heading=graphHeadingDisplay(capture.source.heading.name);
+    const shownKinds=graphTemplateKinds(plugin.settings);
+    let id=this.suggestedId,title=heading,kind="",remark="";
+    el.createEl("h2",{text:tr("insertNodeTemplate")});
+    el.createEl("p",{text:tr("templateHelp",{heading})});
+    new Setting(el).setName(tr("templateId")).setDesc(tr("templateIdHelp"))
+      .addText(t=>t.setValue(id).onChange(v=>{id=v;}));
+    new Setting(el).setName(tr("templateTitle")).setDesc(tr("templateTitleHelp"))
+      .addText(t=>t.setValue(title).onChange(v=>{title=v;}));
+    new Setting(el).setName(tr("templateKind")).setDesc(tr("templateKindHelp"))
+      .addDropdown(d=>{
+        d.addOption("",tr("templateKindNone"));
+        for(const [key,info] of shownKinds)d.addOption(key,info.label+" · "+key);
+        d.setValue("").onChange(v=>{kind=v;});
+      });
+    new Setting(el).setName(tr("templateRemark")).setDesc(tr("templateRemarkHelp"))
+      .addText(t=>t.onChange(v=>{remark=v;}));
+    const message=el.createEl("p",{cls:"mg-warning"});
+    message.setAttribute("aria-live","polite");
+    const submit=async()=>{
+      if(!this.opened||this.busy)return;
+      const nextId=id.trim(),nextTitle=title.trim()||heading,nextKind=kind,nextRemark=remark.trim();
+      if(!ID.test(nextId)){message.textContent=tr("templateIdHelp");return;}
+      if(graphHasControls(nextTitle,true)){message.textContent=tr("templateTitleInvalid");return;}
+      if(graphHasControls(nextRemark,true)){message.textContent=tr("templateRemarkHelp");return;}
+      this.busy=true;message.textContent="";
+      try{
+        const {index,error}=await graphTemplateFreshIndex(plugin,capture);
+        if(!this.opened)return;
+        if(error==="authorChanged"){this.close();graphAuthorNotice(plugin,error);return;}
+        if(error){message.textContent=tr(error);return;}
+        if(id.trim()!==nextId||(title.trim()||heading)!==nextTitle||kind!==nextKind||remark.trim()!==nextRemark){
+          message.textContent=tr("templateFieldsChanged");return;
+        }
+        const settings=plugin.settings;
+        if(nextKind){
+          const shown=shownKinds.get(nextKind),current=graphTemplateKinds(settings).get(nextKind);
+          if(!shown||!current||shown.label!==current.label||shown.color!==current.color){
+            message.textContent=tr("templateKindChanged");return;
+          }
+        }
+        if(graphTemplateHasId(index,capture.source,nextId)){message.textContent=tr("templateIdUsed",{id:nextId});return;}
+        const edit=graphTemplateEdit(capture,nextId,nextTitle,nextKind,nextRemark,settings);
+        if(!edit){message.textContent=tr("templateUnsafe");return;}
+        if(!graphAuthorStillCurrent(plugin,capture)){this.close();graphAuthorNotice(plugin,"authorChanged");return;}
+        capture.editor.transaction({changes:[edit]},"math-dependency-template");
+        this.close();graphAuthorNotice(plugin,"templateDone",{id:nextId});
+      }catch(e){if(this.opened)message.textContent=tr("templateFailed",{message:e?.message??String(e)});}
+      finally{this.busy=false;}
+    };
+    new Setting(el).addButton(b=>{
+      b.setButtonText(tr("templateInsert"));b.setCta?.();b.onClick(()=>void submit());
+    });
+  }
+  onClose(){this.opened=false;this.contentEl.empty();}
+}
+async function openGraphNodeTemplate(plugin,editor,ctx){
+  const {workspace}=plugin.app,leaf=graphAuthorLeaf(workspace),view=leaf?.view,file=ctx?.file||workspace.getActiveFile();
+  if(!file||file.extension!=="md"||view?.editor!==editor||view.getMode?.()==="preview"||typeof editor.transaction!=="function"){
+    graphAuthorNotice(plugin,"authorEditNote");return;
+  }
+  const caret=graphAuthorCaret(editor);
+  if(!caret){graphAuthorNotice(plugin,"templateSelection");return;}
+  const text=editor.getValue(),source=graphTemplateSource(text,caret);
+  if(source.error){graphAuthorNotice(plugin,source.error);return;}
+  const capture={request:{},epoch:plugin.authorEpoch,leaf,editor,path:file.path,text,caret,source};
+  plugin.authorRequest=capture.request;
+  const {index,error}=await graphTemplateFreshIndex(plugin,capture);
+  if(error){graphAuthorNotice(plugin,error);return;}
+  new GraphNodeTemplateModal(plugin,capture,graphTemplateSuggestedId(index,source)).open();
 }
 class PaperPicker extends FuzzySuggestModal{
   constructor(plugin,items,scope){super(plugin.app);this.plugin=plugin;this.items=items;this.scope=scope;this.setPlaceholder(graphText(plugin.settings,"choosePaper"));}
@@ -2157,12 +2498,12 @@ class PaperPicker extends FuzzySuggestModal{
 class MathGraphPrototype extends Plugin {
   async onload() {
     try{this.settings=normalizeGraphSettings(await this.loadData());}
-    catch(e){this.settings=normalizeGraphSettings();new Notice(graphText(this.settings,"settingsReadFail"));}
+    catch{this.settings=normalizeGraphSettings();new Notice(graphText(this.settings,"settingsReadFail"));}
     this.cache=new Map();
     this.dirty=new Set();
     this.generation=0;
     this.snapshotGeneration=-1;
-    try{registerQueryApi(this,globalThis);}
+    try{registerQueryApi(this,window);}
     catch(e){new Notice(graphText(this.settings,"apiFail")+e.message);}
     const invalidate=(file,oldPath)=>{
       this.generation++;
@@ -2223,11 +2564,15 @@ class MathGraphPrototype extends Plugin {
       if(typeof this.removeCommand!=="function")return;
       for(const [id] of entries)this.removeCommand(id);
       this.removeCommand("add-graph-relationship");
+      this.removeCommand("insert-graph-node-template");
     }
     for(const [id,key,scope] of entries)this.addCommand({id,name:graphText(this.settings,key),callback:()=>void this.launchPaper(scope)});
     this.addCommand({id:"add-graph-relationship",name:graphText(this.settings,"addRelationship"),
       editorCallback:(editor,ctx)=>void openGraphAuthoring(this,editor,ctx).catch(e=>
         graphAuthorNotice(this,"authorFailed",{message:e?.message??String(e)}))});
+    this.addCommand({id:"insert-graph-node-template",name:graphText(this.settings,"insertNodeTemplate"),
+      editorCallback:(editor,ctx)=>void openGraphNodeTemplate(this,editor,ctx).catch(e=>
+        graphAuthorNotice(this,"templateFailed",{message:e?.message??String(e)}))});
     this.localeCommandsRegistered=true;
   }
   openQuickGraph(){
@@ -2302,28 +2647,35 @@ class MathGraphPrototype extends Plugin {
     const generation=this.generation, dirty=this.dirty, settings=this.settings;
     this.dirty=new Set();
     const files=this.app.vault.getMarkdownFiles(), active=new Set(files.map(f=>f.path)), errors=[];
-    for(const path of this.cache.keys()) if(!active.has(path)) this.cache.delete(path);
+    const previous=this.snapshot;
+    let removed=false;
+    for(const path of this.cache.keys()) if(!active.has(path)){this.cache.delete(path);removed=true;}
     const changed=files.filter(f=>{
       const old=this.cache.get(f.path);
       return !old||dirty.has(f.path)||old.mtime!==f.stat?.mtime||old.size!==f.stat?.size
         ||(old.parsed.errors.length>0&&old.errorLanguage!==settings.language);
     });
+    const updates=previous&&this.snapshotGeneration>=0&&!removed&&!previous.errors.length&&!previous.duplicates.size&&
+      active.size===files.length&&changed.length>0&&changed.length<=32 ? [] : null;
     let offset=0;
     const worker=async()=>{
       while(offset<changed.length){
         const f=changed[offset++], path=f.path, mtime=f.stat?.mtime, size=f.stat?.size;
         try {
-          const text=await this.app.vault.cachedRead(f);
-          this.cache.set(path,{mtime,size,parsed:scan(text,path,settings),errorLanguage:settings.language});
-        } catch(e) {
+          const text=await this.app.vault.cachedRead(f),parsed=scan(text,path,settings);
+          if(updates)updates.push([this.cache.get(path)?.parsed,parsed]);
+          this.cache.set(path,{mtime,size,parsed,errorLanguage:settings.language});
+        } catch {
           this.cache.delete(path);
           errors.push(graphTranslator(settings)("indexReadFail",{path}));
         }
       }
     };
     await Promise.all(Array.from({length:Math.min(8,changed.length)},()=>worker()));
-    const index=makeIndex([...this.cache].map(([path,r])=>({path,text:r.parsed})),settings);
-    index.errors.push(...errors);
+    const updated=updates&&!errors.length&&this.generation===generation&&this.snapshot===previous ?
+      updateIndexMetadata(previous,updates) : null;
+    const index=updated??makeIndex(this.cache.values(),settings,true);
+    if(errors.length)index.errors.push(...errors);
     index.settings=this.settings;
     this.snapshot=index;
     this.snapshotGeneration=errors.length ? -1 : generation;
@@ -2331,5 +2683,5 @@ class MathGraphPrototype extends Plugin {
   }
 }
 module.exports=MathGraphPrototype;
-module.exports.logic={parseFields,scan,makeIndex,subgraph,readPaperId,overviewFromIndex,overviewAcrossPapers,connections,proofSection,queryGraph,registerQueryApi,nodeKind,directCounts,graphRadius,graphLayout};
+module.exports.logic={parseFields,scan,makeIndex,subgraph,readPaperId,overviewFromIndex,overviewAcrossPapers,connections,proofSection,queryGraph,registerQueryApi,nodeKind,directCounts,graphRadius,graphLayout,normalizeGraphSettings,applyMathPreset,relationshipLabel};
 

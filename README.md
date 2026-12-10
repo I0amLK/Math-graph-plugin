@@ -1,155 +1,80 @@
-# Math Graph Plugin for Obsidian
+# Math Dependency Prototype
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) (family-tree walkthrough)
 
-Open a graph for one result, follow its dependencies, and click any node to read the section it came from. The graph can distinguish direct prerequisites from related material even when several nodes live in the same Markdown note. You do not need a separate index note.
+**Math Graph helps you understand how the ideas, results, and tasks in your notes fit together.** Follow what something depends on, see what uses it, and tell prerequisites apart from material that’s simply related.
 
-This walkthrough uses a fictional family tree. Start with Xiaohe: one level shows Dad and Mom; two levels reach Dad’s parents, Grandpa and Grandma. All five people live in a single Obsidian note. You will give each generation a color, then record the relationships explicitly.
+[Obsidian’s built-in Graph view](https://obsidian.md/help/plugins/graph) shows **which notes link to each other**. Math Graph shows **how specific pieces of content are related**. A heading can be its own node, even when several nodes share one Markdown file. The graph follows the relationships you record, so a reference doesn’t automatically become a prerequisite. Click a node to read its section without leaving the graph.
 
-## 1. Install manually
+## Example: Dinner at 7
 
-1. Download and extract the code from the [GitHub repository](https://github.com/I0amLK/Math-graph-plugin). Use `main.js`, `manifest.json`, and `styles.css` from the same version. No Node.js or build step is required.
-2. Copy these three files into `.obsidian/plugins/math-dependency-prototype/` in your vault. If you use a custom configuration folder, substitute it for `.obsidian`.
-3. In Obsidian, open **Settings → Community plugins** and enable **Math Dependency Prototype**. To update a manual installation, replace all three files together and restart Obsidian if needed. See [Obsidian’s plugin setup guide](https://docs.obsidian.md/plugins/build).
+Your dinner note links to the grocery list. Obsidian’s graph shows that link. Math Graph answers a different question: **What needs to happen before we can serve?** Buy groceries, prep the ingredients, and cook, in that order. Set the table in parallel. The playlist is related, but it can wait.
 
-The plugin manifest declares **Obsidian 1.5.0** as its minimum version. This guide describes **plugin version 0.7.11** and manual installation.
+<!-- SCREENSHOT TO CAPTURE: built-in-vs-math-graph.png — compare the two views using the same notes. No built-in Graph view image has been supplied. -->
 
-> **Older builds:** Custom node types and connection names require 0.7.5 or later. For the [0.7.2 repository snapshot](https://github.com/I0amLK/Math-graph-plugin/tree/128dce654171a7b328d2cdddc8ea6d7dc181db67), skip custom types and settings below and remove all five `kind:` lines from the example. The old settings page only has a graph preview.
+## Quick start: Dinner at 7
 
-## 2. Set up node types
+### 1. Open the finished plan
 
-In **Settings → Math Dependency Prototype**, set **Interface language** (**界面语言**) to **English**. Choose **General (no inference from headings)** under **Display preset**. Then select **Node types → Manage types → Custom types → Add type** and save these three entries:
+Download `main.js`, `manifest.json`, and `styles.css` from the same [GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases). Put them in your vault’s `.obsidian/plugins/math-dependency-prototype/` folder and enable **Math Dependency Prototype** in **Settings → Community plugins**. This walkthrough uses the features in [0.7.11](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.11). The plugin declares Obsidian 1.5.0 as its minimum version.
 
-| Nodes | Type key | Display name | Color |
-| --- | --- | --- | --- |
-| Xiaohe | `child` | Child | `#2563EB` |
-| Dad and Mom | `parent` | Parent | `#0F766E` |
-| Grandpa and Grandma | `grandparent` | Grandparent | `#B45309` |
+Save [Dinner at 7](examples/readme/Dinner%20at%207%20-%20README%20Demo.md) and [Grocery List](examples/readme/Grocery%20List%20-%20README%20Demo.md) in the same folder in your vault. Keep the filenames and use only one copy of the example per vault; node IDs must be unique. Select **Interface language → English** to match the buttons below. The dinner note uses explicit types, so you do not need to change how headings are classified.
 
-A type key is the value you put in `kind`. For example, `kind: parent` gives both Dad and Mom the **Parent** label and color. Types affect appearance and filtering. They do not create relationships or require renaming note headings.
+With **Dinner at 7** open, run **Open current paper graph** from the command palette. The note’s `paper_id: demo-dinner-at-seven` puts its six sections in one group. “Paper” is the plugin’s name for a group, not a requirement to use an academic paper. You can give several notes the same `paper_id` to view them together. A single node’s graph needs no `paper_id`.
 
-## 3. Trace two generations from Xiaohe
+The overview draws solid arrows in the order work needs to happen: **Buy groceries → Prep ingredients → Cook dinner → Serve dinner**. **Set the table → Serve dinner** is a parallel branch. The playlist is linked by a dashed line and doesn’t block dinner.
 
-Create a note called `Xiaohe Family Tree` and copy the following Markdown. If your vault already contains the Chinese version of this example, use only one copy: both versions use the same node IDs. Here, `depends_on` means **child → direct parent**. This is a convention for the fictional data, not an inference about family relationships.
+<!-- SUPPLIED SHOT 1: paper-id.png — the `paper_id` property groups the dinner sections. -->
+<!-- SUPPLIED SHOT 2: open-current-paper-graph.png — this is the command palette, not the relationship picker. -->
 
-````markdown
-## Xiaohe
+### 2. See how one relationship is recorded
 
-Xiaohe's parents are Dad and Mom.
+Switch to **Editing view**. Under **Prep ingredients**, you’ll find:
 
 ```math-dependency
-id: FAM-HE
-title: Xiaohe
-kind: child
-tags: [Xiaohe family, child]
-depends_on: [FAM-DAD, FAM-MOM]
-source: Xiaohe Family Tree, Xiaohe section
-evidence: FAM-DAD@In this example Dad is Xiaohe's father; FAM-MOM@In this example Mom is Xiaohe's mother
+id: MGP-DINNER-PREP
+title: Prep ingredients
+kind: task
+depends_on: [MGP-DINNER-BUY]
 ```
 
-## Dad
+The last line means **Prep ingredients requires Buy groceries**. Use `depends_on` for direct prerequisites and `related_to` for optional links like the playlist. Don’t list indirect prerequisites: the graph follows the chain for you. Ordinary Obsidian links and tags don’t create Math Graph edges.
 
-Dad is Xiaohe's father. His parents are Grandpa and Grandma.
+Place each block under a distinct heading. Only `id` is required: it identifies the node across the vault. The heading locates the source text, `title` supplies the display name, and `kind` is optional.
 
-```math-dependency
-id: FAM-DAD
-title: Dad
-kind: parent
-tags: [Xiaohe family, parents, Dad's side]
-depends_on: [FAM-GRANDPA, FAM-GRANDMA]
-```
+<!-- SUPPLIED SHOT 4: buy-and-prep-markup.png — the Buy and Prep annotations show the direct prerequisite. -->
 
-## Mom
+To try **Add graph relationship**, remove only the playlist’s `related_to:` line from **Serve dinner** in the supplied demo note. Put the cursor in that section’s prose in Editing view, run the command, then choose **Reference (dashed) → Pick a playlist**. It restores the relationship and inserts an Obsidian link if the section doesn’t already contain the matching link. Both nodes must already exist. For a prerequisite, choose **Direct dependency (solid)** instead.
 
-Mom is Xiaohe's mother. Her parents are not included in this example.
+### 3. Read a section without losing your place
 
-```math-dependency
-id: FAM-MOM
-title: Mom
-kind: parent
-tags: [Xiaohe family, parents]
-```
+In **Reading view**, select **View node graph · MGP-DINNER-PREP** below **Prep ingredients**. Choose **Prerequisites → 1 level** to see **Buy groceries**. Click the groceries node to read its section while **Prep ingredients** stays in focus.
 
-## Grandpa
+Then open **View node graph · MGP-DINNER-SERVE** under **Serve dinner**. **1 level** shows cooking and setting the table. **Nearest 30 nodes** follows the chain farther to prep and groceries. **Related** shows the playlist instead. In this focused graph the solid arrows point from the task to what it requires, the reverse of the overview’s reading order.
 
-Grandpa is Dad's father.
+Double-click a node on desktop, or select it and use **Focus this node**, to put it at the center. Use **Back to previous focus** to return.
 
-```math-dependency
-id: FAM-GRANDPA
-title: Grandpa
-kind: grandparent
-tags: [Xiaohe family, grandparents, Dad's side]
-```
+<!-- SUPPLIED SHOT 5: prep-local-graph-and-source.png — the focused Prep graph and its source reader. -->
 
-## Grandma
+### 4. Make the plan easier to scan
 
-Grandma is Dad's mother.
+Without custom display types, the dinner nodes start gray. In **Settings → Math Dependency Prototype**, open **Node types → Manage types → Add type** to give each role a name and a color:
 
-```math-dependency
-id: FAM-GRANDMA
-title: Grandma
-kind: grandparent
-tags: [Xiaohe family, grandparents, Dad's side]
-```
-````
+| Type key | Display name | Example color |
+| --- | --- | --- |
+| `task` | Task | `#2563EB` |
+| `milestone` | Milestone | `#15803D` |
+| `extra` | Optional | `#7C3AED` |
 
-Switch to **Reading view** and select **View node graph · FAM-HE** under Xiaohe.
+Next, open **Connection names → Edit names**. Change the label for `depends_on` (**Direct dependency** or **Proof dependency**) to **Requires**. Change **Note / comparison** (`related_to @note`) to **Nice to have**, then click **Save**.
 
-| In the node graph | What you should see |
-| --- | --- |
-| **Prerequisites → 1 level** | Two solid arrows point from Xiaohe to Dad and Mom. |
-| **Prerequisites → 2 levels** | Dad now points to Grandpa and Grandma. Xiaohe has no direct edge to either grandparent; Mom’s parents are not inferred. |
-| **Dependents** with Xiaohe in focus | Only Xiaohe. The example records no children of Xiaohe. |
-| **Related** | No additional edges. The five-person example has no `related_to` fields. |
-| **All connections** at two levels | Five nodes and four solid edges before adding any additional relationships. |
+Reopen the whole plan: the node colors distinguish tasks, the serving milestone, and the optional playlist. The solid-line legend now says **Requires**; the dashed legend still groups all auxiliary connections. To see **Nice to have** by name, reopen the local graph for **Serve dinner** and select **All connections**. Both names appear in the summary, and on desktop you can hover over an edge to see its name.
 
-Click Dad to read his section without changing the graph’s focus. Double-click him on desktop, or select him and choose **Focus this node**. Then open **Dependents** to see Xiaohe. There is no need to add a reverse edge. Use **Back to previous focus** to return, or **Open note in a tab** in the source reader to jump back to the note.
+<!-- SUPPLIED SHOTS 6 AND 7: whole-plan-before.png and whole-plan-after.png — gray nodes before; type colors and the Requires legend after. The supplied after image does not show Nice to have. -->
 
-`source` identifies the source of a node. Attach evidence to an existing edge as `targetID@evidence`, separating multiple entries with `;`. Select Xiaohe to see the reasons for the two parent relationships. When working with real material, record evidence from the original source and leave unverified edges out.
+These settings apply to this vault. They don’t edit the note, reverse arrows, or turn the playlist into a prerequisite. For an overview that’s crowded, try **Node spacing**, **Tidy layout**, or the type filters.
 
-## 4. Add tags or refine an annotation
-
-- `id` identifies a node across the vault. Make it unique and stable. Start with an ASCII letter; subsequent characters can be letters, digits, `.`, `_`, or `-`.
-- Put each fenced `math-dependency` block below a distinct Markdown heading. The heading locates the text; `title` is the graph’s display name. A file can contain many nodes, but avoid duplicate headings.
-- A node has at most one `kind` and can have several comma-separated `tags`. Tags do not need to be registered. They appear in node details, but they do not create edges or Obsidian-native `#tags`.
-- Keep only direct, verified inputs in `depends_on`. The graph follows those edges to find indirect prerequisites. Use `related_to` for citations, examples, or other connections that are not prerequisites.
-
-## 5. Add a connection that is not a dependency
-
-Append this section to the same note. Aunt is Dad’s sister, not one of his parents.
-
-````markdown
-## Aunt
-
-Aunt is Dad's sister.
-
-```math-dependency
-id: FAM-AUNT
-title: Aunt
-tags: [Xiaohe family, extended family, Dad's side]
-```
-````
-
-### Option A: Edit the annotation
-
-In Dad’s existing block, add `related_to: [FAM-AUNT@related]`. You can also add `evidence: FAM-AUNT@Aunt is Dad's sister in this example`. Open Dad’s graph and choose **Related** to see Aunt on a dashed edge. She does not appear in Xiaohe’s two-level prerequisite graph.
-
-A bare ID in `related_to` is equivalent to `@related`. Other modifiers are listed under **Connection names** below. Do not list one target in both `depends_on` and `related_to`. Custom labels cannot introduce new edge types such as `@sibling`.
-
-### Option B: Use Add graph relationship (0.7.11 or later)
-
-Use this option **instead of** writing Dad’s `related_to` line by hand:
-
-1. Switch to **Editing view**. Place a single caret in ordinary prose under Dad’s heading. Do not select text, or place the caret in a heading, frontmatter, a formula, a code block, or an existing link. The source must belong to a section with an existing node annotation; the command does not create nodes.
-2. In the command palette, choose **Add graph relationship**, then **Reference (dashed)**. Search for `FAM-AUNT` or Aunt. Confirm the note and heading in the picker before selecting the existing node.
-3. The command inserts `[[#Aunt]]` in Dad’s prose and adds `FAM-AUNT@note` to his `related_to`. If the section already has a link with that destination spelling, it leaves the link as it is and adds only the annotation. The two edits are submitted as one editor transaction, with no separate save button.
-4. Return to **Reading view** and open Dad’s **Related** view. This route uses the **Note / comparison** connection type rather than **Related**, but Aunt is still outside the prerequisite graph.
-
-Choose **Direct dependency (solid)** only when the target is a direct prerequisite; it updates `depends_on` instead. The command leaves duplicate or conflicting connection types unchanged. It also stops without writing if the source note, editing tab, selection, or caret has changed, or if the target has moved, is ambiguous, or cannot be linked safely. A heading underlined with `===` or `---` is not an authorable source heading; use a `#` heading with a node annotation.
-
-Targets can be in the same note or another note. Use the native link the command writes, not a prefix such as `[[in#Heading]]`. Obsidian’s ordinary links do not automatically become graph relationships. If the command is unavailable, edit the annotation as in Option A.
-
-## 6. Settings reference
+## Settings reference
 
 Open **Settings → Math Dependency Prototype**. Changes are stored for the current vault. Reopen any graphs or rendered notes that are already open to apply display changes. Settings do not rewrite node annotations.
 
@@ -157,10 +82,14 @@ Open **Settings → Math Dependency Prototype**. Changes are stored for the curr
 
 Choose **简体中文** (the default) or **English**. This changes the plugin’s interface and its built-in labels. Note titles, text, tags, and your custom labels are not translated.
 
-### Display preset
+### Math defaults and heading recognition
 
-- **Mathematics (legacy styles)** is the default. Without an explicit `kind`, the plugin tries to recognize types such as Theorem or Lemma from the start of a heading or title.
-- **General (no inference from headings)** puts nodes without `kind` into **Other**, regardless of their titles. Both presets honor explicit kinds and offer the default connection names listed below.
+**In local builds 0.7.16 and later:** All notes use the same **Node types** and **Connection names** settings. **Math preset → Apply** fills in math terminology for dependencies and examples that do not have custom names. It does not change node colors or turn on heading recognition. **Recognize math types from headings** is a separate switch; it only affects nodes without an explicit `kind`. Updating from an earlier version preserves the existing heading behavior and custom types and names.
+
+**In 0.7.11:** The **Display preset** menu still offers two options.
+
+- **Mathematics (legacy styles)** is the default. It honors explicit types, including custom ones. Without an explicit `kind`, it also tries to recognize types such as Theorem or Lemma from the start of a heading or title.
+- **General (no inference from headings)** honors the same explicit types but puts nodes without `kind` into gray **Other**, regardless of their titles. If an older note relied on a heading like “Theorem 1,” keep **Mathematics** or set `kind: theorem` explicitly to keep its type and color under **General**. The preset applies across the whole vault.
 
 ### Node types
 
@@ -182,21 +111,21 @@ Use **Manage types → Add type** to add a custom type, or **Edit** to change an
 | `example` | Example | `#EB6934` |
 | `remark` | Remark | `#788396` |
 
-**Restore default** is available for built-in types with an override. **Remove display override** is available for saved custom types. For example, removing the Parent override leaves `kind: parent` in the notes; the graph displays the key `parent` in gray until you add or restore its display rule. The unclassified **Other** color (`#9AA3AD`) is not editable.
+**Restore default** is available for built-in types with an override. **Remove display override** is available for saved custom types. For example, removing the Task override leaves `kind: task` in the notes; the graph displays the key `task` in gray until you add or restore its display rule. The unclassified **Other** color (`#9AA3AD`) is not editable.
 
 ### Connection names
 
-Select **Edit names** to change how connections are labeled. For the family tree, rename **Direct dependency** to **Direct parent**, or **Related** to **Family connection**.
+Select **Edit names** to change how connections are labeled.
 
 | Annotation | Mathematics default | General default | Meaning |
 | --- | --- | --- | --- |
-| `depends_on` | Proof dependency | Direct dependency | A direct prerequisite. This example uses it for direct parents. |
-| Bare ID or `@related` in `related_to` | Related | Related | A general association, such as Dad and Aunt being siblings. |
+| `depends_on` | Proof dependency | Direct dependency | A direct prerequisite, such as prepping before cooking. |
+| Bare ID or `@related` in `related_to` | Related | Related | A general association. |
 | `@method` in `related_to` | Method reuse | Method reuse | A reused method, not a prerequisite. |
-| `@note` in `related_to` | Note / comparison | Note / comparison | A reference, note, or comparison. |
+| `@note` in `related_to` | Note / comparison | Note / comparison | A reference or supporting note, such as the optional playlist. |
 | `@example` in `related_to` | Worked example | Example | Illustrative material. |
 
-Names can be 1–40 characters long. Leave a name blank and select **Save** to restore that preset’s label. Renaming changes labels in the interface, not note fields, arrow direction, traversal, or API types. Dashed edges still share the **Auxiliary connections** legend.
+Names can be 1–40 characters long. Clear a name and select **Save** to return to the standard label in 0.7.16, or the active preset’s label in 0.7.11. Renaming changes labels in the interface, not note fields, arrow direction, traversal, or API types. Dashed edges still share the **Auxiliary connections** legend.
 
 ### Graph preview
 
@@ -206,37 +135,29 @@ Select **Preview graph** and the plugin uses the following scope:
 | --- | --- |
 | Current note has valid nodes in a `paper_id` group | A paper graph preview, with that group selected if available. Choose another group under **Paper**, select **Show cross-paper graph** or **Back to single paper**, or use **Open in tab**. |
 | Current note has one valid, ungrouped node | That node’s local graph. |
-| Current note has several valid, ungrouped nodes | A node picker for that note. Choose Xiaohe in the example. |
+| Current note has several valid, ungrouped nodes | A node picker for that note. Choose the section you want to explore. |
 | No current note, or no valid nodes in it | The whole vault is used as a fallback: one node opens directly; multiple nodes open a picker. If the vault has none, the plugin reports that no valid nodes have been indexed. |
 
-## 7. View the whole group
+## Optional: Add a remark
 
-The plugin uses **paper** as the name for a group of notes. To group this family tree, add the following YAML at the very top of the note (or add the property to existing frontmatter), not inside a node block:
+In 0.7.17 or later, add one `remark:` line when a section needs a source locator or extra context. For example: `remark: Paper A, p. 12; the proof uses Lemma 2.2 to choose an orthonormal basis.` The dinner notes need no remark because the reasons are already in the prose. Leave it blank or omit it if you have nothing to add.
 
-```yaml
----
-paper_id: demo-family
----
-```
+A remark belongs to the node and appears in the source reader. It does not create any links. Older notes with `source` or `evidence` are read without rewriting them: if there is no explicit remark, their legacy text is shown together as the remark. API v2 returns node `remark` rather than separate source or edge-evidence metadata. The API edge `source` still means the source node ID.
 
-From the note, run **Open current paper graph**. If related results are in several notes, give those notes the same `paper_id`. **Open cross-paper graph** shows connections already recorded across groups. The group and matching tags never create connections on their own.
+## Read-only graph queries and AI Skill
 
-**Arrow direction depends on the view:** In 0.7.11, the single-paper, cross-paper, and embedded overviews draw solid arrows from **prerequisite → dependent**. In the example, that is parent → child. The local node graph and read-only API show the stored direction, **dependent → prerequisite** (child → parent). This changes the drawing, not the underlying relationships. Dashed connections do not become prerequisites.
-
-In an overview, click a node to read its source section, or double-click it to focus it. Drag the background to pan and use the wheel, pinch, or **+ / −** to zoom. **Node spacing**, **Tidy layout**, and the type filters change the view, not the notes.
-
-## 8. Query the graph from an agent or another tool
-
-The [Agent Skill](skills/math-graph-obsidian/SKILL.md) describes how to annotate nodes from reliable sources, validate evidence, and use the read-only API. The plugin never infers edges from a topic label or an unannotated link.
-
-With [Obsidian CLI](https://help.obsidian.md/cli) enabled on desktop and the target vault open, replace `YourVault` with the vault name:
+The [AI Skill](skills/math-graph-obsidian/SKILL.md) explains how to annotate notes, check evidence, and query the graph. On desktop, with the [Obsidian CLI](https://help.obsidian.md/cli) enabled and the target vault open, replace `YourVault` with the vault name:
 
 ```bash
 obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.prepare())'
 obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.status())'
-obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.query({scope:"node",id:"FAM-HE",depth:2,relations:"proof"}))'
+obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.query({scope:"node",id:"MGP-DINNER-SERVE",depth:3,relations:"proof"}))'
 ```
 
-Wait for `ready: true` before querying. If the query returns `INDEX_NOT_READY`, check status and try again once the index is ready. Expect five nodes and four direct edges from the recorded relationships, with Aunt excluded. `proof` is the API’s name for `depends_on` edges, even for a non-mathematical graph. The CLI is optional when using the graph in Obsidian.
+Wait for `ready: true` before querying. The last line returns the five nodes and four edges in the prerequisite graph; the playlist is excluded. `proof` is the API name for dependency edges, including non-mathematical ones.
 
-**Verification:** The examples were checked against the 0.7.11 parser and command entry in a local test harness. This was not a native desktop or mobile UI test of rendering, navigation, or Undo.
+## Data access and license
+
+Math Dependency Prototype runs locally, without an account, network requests, or telemetry. To find relationships across notes, it enumerates Markdown files in the current vault and reads them through Obsidian’s Vault API. It indexes the headings and graph annotations it needs; it does not upload note contents or access files outside the vault. Browsing a graph is read-only. The editor commands insert or update annotations only when you invoke them.
+
+[MIT license](LICENSE).

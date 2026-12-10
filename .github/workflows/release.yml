@@ -1,0 +1,55 @@
+name: Publish Obsidian release
+
+on:
+  push:
+    tags:
+      - "[0-9]*.[0-9]*.[0-9]*"
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate the exact files to be released
+        shell: bash
+        run: |
+          node --check main.js
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+          assert.match(process.env.GITHUB_REF_NAME, /^\d+\.\d+\.\d+$/);
+          assert.equal(manifest.id, "math-dependency-prototype");
+          assert.equal(manifest.version, process.env.GITHUB_REF_NAME);
+          assert.equal(fs.readFileSync("README.md", "utf8").split(/\r?\n/, 1)[0], "# " + manifest.name);
+          assert(!/!important\b/i.test(fs.readFileSync("styles.css", "utf8")));
+          NODE
+          sha256sum main.js manifest.json styles.css
+      - name: Attest the exact install assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+      - name: Publish the tagged release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          notes="docs/releases/$tag.md"
+          if [[ -f "$notes" ]]; then
+            gh release create "$tag" main.js manifest.json styles.css --verify-tag --title "$tag" --notes-file "$notes"
+          else
+            gh release create "$tag" main.js manifest.json styles.css --verify-tag --title "$tag" --generate-notes
+          fi
