@@ -53,3 +53,6 @@
 .mg-overview-display.mg-overview-focused:not(.mg-overview-dragging) .mg-overview-edge:not(.mg-emphasis),
 .mg-overview-display.mg-overview-focused:not(.mg-overview-dragging) .mg-overview-node:not(.mg-near){opacity:.14}
 .mg-overview-display.mg-overview-focused:not(.mg-overview-dragging) .mg-overview-edge.bridge:not(.mg-emphasis){opacity:.16}
+/* Separate in-paper spokes from bridge spokes while hovering a node in the cross-paper overview. */
+.mg-cross-paper-overview .mg-overview-display.mg-overview-hovering:not(.mg-overview-dragging) .mg-overview-edge.mg-emphasis:not(.bridge){stroke:var(--text-normal)}
+.mg-cross-paper-overview .mg-overview-arrow.local-hover{fill:var(--text-normal)}

@@ -1503,7 +1503,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     const v={...p,x:midX+(p.x-midX)*spacing/100,y:midY+(p.y-midY)*spacing/100};
     initial.set(id,v);positions.set(id,{...v});
   }
-  const pane=el.createDiv({cls:"mg-overview"});
+  const pane=el.createDiv({cls:cross?"mg-overview mg-cross-paper-overview":"mg-overview"});
   const controls=pane.createDiv({cls:"mg-controls"});
   const focusPane=el.createDiv({cls:"mg-focus-pane"});
   focusPane.hidden=true;
@@ -1521,7 +1521,8 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     const mark=svg(defs,"marker",{id,markerWidth:7,markerHeight:7,refX:6.5,refY:3.5,orient:"auto",markerUnits:"userSpaceOnUse"});
     svg(mark,"path",{d:"M 0 0 L 7 3.5 L 0 7 z",class:"mg-overview-arrow "+which});return `url(#${id})`;
   };
-  const solidMarker=addMarker("main"),auxMarker=addMarker("aux"),bridgeMarker=addMarker("bridge"),activeMarker=addMarker("active"),layer=svg(pic,"g");
+  const solidMarker=addMarker("main"),auxMarker=addMarker("aux"),bridgeMarker=addMarker("bridge"),activeMarker=addMarker("active");
+  const localHoverMarker=cross?addMarker("local-hover"):null,layer=svg(pic,"g");
   let x=0,y=0,z=1,drag=null,pinch=null,dragInk=null,showAux=true,selected=null,pinned=null,allLabels=false,sizeObserver=null;
   const fingers=new Map();
   let pixelScale=1;
@@ -1607,7 +1608,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     clearArrangeUndo();renderPositions(previous.keys());
   }
   let visibleNodes=0,visibleEdges=0,lastPinned=null;
-  let activeEdges=new Set(),nearNodes=new Set();
+  let activeEdges=new Set(),nearNodes=new Set(),hoverLocalInk=false;
   function updateVisibility(){
     visibleNodes=visibleEdges=0;
     for(const {e,l} of lines){
@@ -1623,10 +1624,16 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
   }
   function markEdge({e,l},active){
     l.classList.toggle("mg-emphasis",active);
-    if(hasRelationArrow(e.kind))l.setAttribute("marker-end",active?activeMarker:e.bridge?bridgeMarker:e.aux?auxMarker:solidMarker);
+    const emphasis=hoverLocalInk&&!e.bridge?localHoverMarker:activeMarker;
+    if(hasRelationArrow(e.kind))l.setAttribute("marker-end",active?emphasis:e.bridge?bridgeMarker:e.aux?auxMarker:solidMarker);
   }
-  function highlight(id){
+  function highlight(id,pointerHover=false){
     if(id&&!nodeVisible(id))id=null;
+    const nextHover=!!(cross&&id&&pointerHover),hoverChanged=hoverLocalInk!==nextHover;
+    if(hoverChanged){
+      hoverLocalInk=nextHover;
+      display.classList.toggle("mg-overview-hovering",hoverLocalInk);
+    }
     if(selected!==id){
       if(!!selected!==!!id)display.classList.toggle("mg-overview-focused",!!id);
       if(selected)vertices.get(selected)?.classList.remove("mg-inspected");
@@ -1640,7 +1647,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
       hot.add(record);near.add(e.source);near.add(e.target);if(!e.aux&&e.source===id)prerequisites++;
     }
     for(const record of activeEdges)if(!hot.has(record))markEdge(record,false);
-    for(const record of hot)if(!activeEdges.has(record))markEdge(record,true);
+    for(const record of hot)if(!activeEdges.has(record)||hoverChanged&&!record.e.bridge)markEdge(record,true);
     activeEdges=hot;
     for(const node of nearNodes)if(!near.has(node))vertices.get(node)?.classList.remove("mg-near");
     for(const node of near)if(!nearNodes.has(node))vertices.get(node)?.classList.add("mg-near");
@@ -1812,7 +1819,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     const label=svg(g,"text",{"text-anchor":"middle",y:r+16},shortGraphText(n.label,14));
     label.style.setProperty("--mg-base-label-size",(11+(r-8)*.24)+"px");
     vertices.set(n.id,g);
-    g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id);});
+    g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id,true);});
     g.addEventListener("pointerleave",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(pinned);});
     g.addEventListener("focus",()=>{if(!dragInk)highlight(n.id);});
     g.addEventListener("blur",()=>{if(!drag&&!pinch)highlight(pinned);});
