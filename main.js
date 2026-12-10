@@ -1,5 +1,5 @@
 "use strict";
-const { Plugin, Modal, MarkdownRenderChild, ItemView, FuzzySuggestModal, Notice, PluginSettingTab, Setting, MarkdownRenderer, resolveSubpath, stripHeading, stripHeadingForLink } = require("obsidian");
+const { Plugin, Modal, MarkdownRenderChild, ItemView, FuzzySuggestModal, Notice, PluginSettingTab, Setting, MarkdownRenderer, parseLinktext, resolveSubpath, stripHeading, stripHeadingForLink } = require("obsidian");
 const PAPER_VIEW="math-dependency-paper-view";
 const TAG = "math-dependency";
 const ID = /^[a-zA-Z][a-zA-Z0-9._-]*$/;
@@ -94,6 +94,24 @@ const GRAPH_MESSAGES=Object.freeze({
   noCrossEdges:["这篇论文尚未记录已核实的跨论文关系；不会从相同标签自动补边。","No verified cross-paper connections are recorded for this paper. Shared tags do not create edges."],
   paperMissing:["找不到此论文的定理标注：{paper}","No annotated nodes found for paper: {paper}"],
   paperCap:["全篇视图的原型上限为 150 节点；可继续通过分节或单定理查看。","Paper view supports up to 150 nodes. Use a section or a focused node to browse further."],
+  noteGraph:["当前笔记关系图谱","Current note graph"],
+  noteMissing:["这篇笔记没有有效的节点标注；普通 Wiki 链接不会生成节点。","This note has no valid node annotations. Ordinary wiki links do not create nodes."],
+  noteCap:["当前笔记超过 150 个节点。请从单个节点打开关系图谱。","This note exceeds the 150-node overview limit. Open the graph from a single node instead."],
+  noteOverviewHelp:["总图只显示当前笔记；聚焦后可沿已标注关系查看其他笔记。","The overview is limited to this note. Focus a node to follow annotated connections into other notes."],
+  noteViewFail:["无法显示当前笔记关系图：","Could not display the current note graph: "],
+  backNote:["返回当前笔记图谱","Back to note graph"],
+  neighborhoodGraph:["笔记邻域图","Note neighborhood"],
+  neighborhoodHelp:["只显示中心笔记或节点的一跳关系。","Shows only one hop from the centered note or node."],
+  neighborhoodWikiHelp:["点线仅表示普通 Wiki 链接，不参与证明依赖。","Dotted lines are ordinary wiki links, not proof dependencies."],
+  neighborhoodWiki:["普通 Wiki 链接","Ordinary wiki link"],
+  neighborhoodShowWiki:["显示普通 Wiki 链接","Show ordinary wiki links"],
+  neighborhoodHideWiki:["隐藏普通 Wiki 链接","Hide ordinary wiki links"],
+  neighborhoodBack:["返回上一个中心","Back to previous center"],
+  neighborhoodOpen:["打开中心原文","Open centered source"],
+  neighborhoodCapped:["邻域已截断：最多显示 30 个节点；还有节点或连线未展开。","Neighborhood truncated: up to 30 nodes are shown; some nodes or links were omitted."],
+  neighborhoodEmpty:["尚无可显示的一跳关系。可选择显示普通 Wiki 链接。","No one-hop connections to display. You can turn on ordinary wiki links."],
+  neighborhoodMissing:["中心笔记或节点已不可用。","The centered note or node is no longer available."],
+  neighborhoodNativeSource:["这是普通 Wiki 链接的位置，不是证明节点。","This is an ordinary wiki-link destination, not a proof node."],
   overviewConfig:["请填 paper:，值为原笔记的 paper_id。","Set paper: to the paper_id in your source notes."],
   overviewHint:["单击看正文，双击切换中心。","Click to read the source. Double-click to focus the node."],
   overviewAria:["节点关系总图；依赖箭头从前置指向结果","Node graph overview; dependency arrows point from prerequisite to result"],
@@ -183,6 +201,9 @@ const GRAPH_MESSAGES=Object.freeze({
   apiFail:["无法开放图谱查询接口：","Could not register the graph query API: "],
   noPaperIdsPicker:["这个库还没有带 paper_id 的定理标注。","No annotated nodes with paper_id were found in this vault."],
   openPaper:["打开当前论文关系图谱","Open current paper graph"],
+  openNote:["打开当前笔记关系图谱","Open current note graph"],
+  openNeighborhood:["打开笔记邻域图","Open note neighborhood"],
+  openNoteFirst:["请先打开一篇 Markdown 笔记。","Open a Markdown note first."],
   openCross:["打开跨论文关系图谱","Open cross-paper graph"],
   openCrossFail:["无法打开跨论文关系图谱：","Could not open the cross-paper graph: "],
   ribbon:["打开论文关系图谱","Open paper graph"],
@@ -775,6 +796,16 @@ class SourceReader{
     this.header.empty();this.body.empty();this.body.scrollTop=0;
     const title=n?.title||n?.label||n?.heading||this.tr("readerTitle");
     this.header.createEl("strong",{text:title===n?.heading?graphHeadingDisplay(title):title});
+    if(n?.neighborhoodSource){
+      const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
+      actions.createSpan({text:n.path+n.subpath});
+      button(actions,this.tr("readerOpen"),async()=>{
+        try{await this.app.workspace.openLinkText(n.path+n.subpath,n.path,true);}
+        catch(e){if(gen===this.rev)new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
+      });
+      this.body.createEl("p",{text:this.tr("neighborhoodNativeSource")});
+      return;
+    }
     if(!n?.path||!n.heading){this.body.createEl("p",{text:this.tr("readerHeadingMissing")});return;}
     const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
     if(n.remark)this.header.createEl("p",{text:this.tr("remarkPrefix")+n.remark});
@@ -1032,24 +1063,208 @@ function overviewAcrossPapers(index,paper,max=38,relations="all"){
   }
   return {nodes,links,outside:[],papers,dropped,contextClipped};
 }
-function overviewFromIndex(index,paper){
-  const ids=index.papers.get(paper);
-  if(!ids?.size) throw Error(graphText(index.settings,"paperMissing",{paper}));
-  if(ids.size>150) throw Error(graphText(index.settings,"paperCap"));
+function overviewFromIds(index,ids,reportOutside){
   const nodes=[...ids].map(id=>asOverviewNode(index.nodes.get(id),index.settings));
   const links=[],outside=new Set();
   for(const n of nodes){
     const item=index.nodes.get(n.id);
     for(const b of item.deps){
       if(ids.has(b))links.push({source:n.id,target:b,aux:false});
-      else outside.add(b);
+      else if(reportOutside)outside.add(b);
     }
     for(const b of item.related){
       if(ids.has(b.id))links.push({source:n.id,target:b.id,aux:true,kind:b.kind});
-      else outside.add(b.id);
+      else if(reportOutside)outside.add(b.id);
     }
   }
   return {nodes,links,outside:[...outside]};
+}
+function overviewFromIndex(index,paper){
+  const ids=index.papers.get(paper);
+  if(!ids?.size) throw Error(graphText(index.settings,"paperMissing",{paper}));
+  if(ids.size>150) throw Error(graphText(index.settings,"paperCap"));
+  return overviewFromIds(index,ids,true);
+}
+function overviewFromNote(index,sourcePath){
+  const ids=new Set();
+  for(const n of index.nodes.values()){
+    if(n.path!==sourcePath)continue;
+    if(ids.size===150)throw Error(graphText(index.settings,"noteCap"));
+    ids.add(n.id);
+  }
+  if(!ids.size)throw Error(graphText(index.settings,"noteMissing"));
+  return overviewFromIds(index,ids,false);
+}
+const NEIGHBORHOOD_CAP=30, NEIGHBORHOOD_EDGE_CAP=180;
+function neighborhoodName(path){return path.split("/").at(-1).replace(/\.md$/i,"");}
+function neighborhoodKey(target){return target.id||"@"+JSON.stringify([target.path,target.subpath||""]);}
+function neighborhoodHeadingKey(text){return graphAuthorHeadingKey(graphHeadingDisplay(text));}
+function neighborhoodWikiAlias(ref){
+  const original=ref.original,split=original.indexOf("|",2);
+  if(split<0||!original.endsWith("]]"))return null;
+  const written=original.slice(split+1,-2).trim();
+  if(!written)return null;
+  const cached=typeof ref.displayText==="string"?ref.displayText.trim():"",at=ref.position?.start;
+  return {text:cached||written,line:at?.line??Infinity,col:at?.col??Infinity};
+}
+function neighborhoodNativeAnchor(meta,heading){
+  const heads=meta?.headings, key=neighborhoodHeadingKey(heading);
+  const matches=Array.isArray(heads)?heads.filter(h=>neighborhoodHeadingKey(h.heading)===key):[];
+  if(matches.length!==1||typeof resolveSubpath!=="function")return null;
+  const line=matches[0].position?.start?.line;
+  const options=[graphHeadingDisplay(matches[0].heading),matches[0].heading];
+  if(typeof stripHeadingForLink==="function")options.push(stripHeadingForLink(options[0]));
+  if(typeof stripHeading==="function")options.push(stripHeading(options[0]));
+  for(const text of options){
+    const subpath="#"+text, result=resolveSubpath(meta,subpath);
+    if(result?.type==="heading"&&result.current?.position?.start?.line===line)return {subpath,result};
+  }
+  return null;
+}
+function neighborhoodProjection(app,index,request){
+  const metadata=app.metadataCache,vault=app.vault,{center,wiki}=request;
+  const file=vault.getAbstractFileByPath(center.path);
+  const sourceNode=center.id&&index.nodes.get(center.id);
+  if(file?.extension!=="md"||center.id&&sourceNode?.path!==center.path)
+    throw Error(graphText(index.settings,"neighborhoodMissing"));
+  const local=path=>(request.localNodes(path)||[]).filter(n=>index.nodes.get(n.id)?.path===path);
+  const centerMeta=wiki||center.subpath?(metadata.getFileCache?.(file)??{}):null;
+  const section=center.subpath&&typeof resolveSubpath==="function"?resolveSubpath(centerMeta??{},center.subpath):null;
+  if(center.subpath&&!section)throw Error(graphText(index.settings,"neighborhoodMissing"));
+  const seeds=sourceNode?[sourceNode]:center.subpath?[]:local(center.path);
+  const nodes=new Map(),links=[],seen=new Set();
+  let capped=false,typedChecks=0;
+  const firstCenter=sourceNode||null;
+  const card=n=>({...asOverviewNode(n,index.settings),center:{path:n.path,id:n.id}});
+  const native=(path,subpath="",name="",result=null,alias=null)=>{
+    const label=alias?.text||name||(subpath?subpath.slice(1):neighborhoodName(path));
+    return {
+      id:neighborhoodKey({path,subpath:result?result.type+":"+result.start.line+":"+(result.start.col??0):subpath}),
+      path,subpath,center:{path,subpath,alias},kind:"unknown",
+      label,title:label,alias,section:"other",heading:name,neighborhoodSource:true
+    };
+  };
+  const hub=firstCenter?card(firstCenter):native(center.path,center.subpath||"",
+    section?.type==="heading"?graphHeadingDisplay(section.current.heading):"",section||null,center.alias);
+  function add(node){
+    const previous=nodes.get(node.id);
+    if(previous){
+      // Use the earliest explicit caption in source order, not cache enumeration order.
+      const a=node.alias,b=previous.alias;
+      if(node.id!==hub.id&&a&&(!b||a.line<b.line||a.line===b.line&&
+        (a.col<b.col||a.col===b.col&&a.text<b.text))){
+        previous.label=previous.title=a.text;previous.alias=a;
+        previous.center={...previous.center,alias:a};
+      }
+      return true;
+    }
+    if(nodes.size===NEIGHBORHOOD_CAP){capped=true;return false;}
+    nodes.set(node.id,node);return true;
+  }
+  function join(a,b,kind){
+    if(a.id===b.id)return;
+    const key=JSON.stringify([a.id,b.id,kind]);
+    if(seen.has(key)){add(a);add(b);return;}
+    const extra=Number(!nodes.has(a.id))+Number(!nodes.has(b.id));
+    if(links.length===NEIGHBORHOOD_EDGE_CAP||nodes.size+extra>NEIGHBORHOOD_CAP){capped=true;return;}
+    seen.add(key);add(a);add(b);
+    links.push({source:a.id,target:b.id,kind,aux:kind!=="proof",bridge:kind!=="wiki"&&a.path!==b.path});
+  }
+  if(sourceNode||!seeds.length||wiki)add(hub);
+  if(seeds.length>120)capped=true;
+  const typed=seeds.slice(0,120), cards=new Map();
+  const of=n=>{
+    if(!cards.has(n.id))cards.set(n.id,card(n));
+    return cards.get(n.id);
+  };
+  function typedEdge(a,b,kind,external){
+    if(++typedChecks>4000){capped=true;return;}
+    const source=index.nodes.get(a),target=index.nodes.get(b);
+    if(source&&target&&(source.path!==target.path)===external)join(of(source),of(target),kind);
+  }
+  for(const external of [true,false]){
+    for(const n of typed){
+      if(typedChecks>=4000)break;
+      for(const dep of n.deps){if(typedChecks>=4000){capped=true;break;}typedEdge(n.id,dep,"proof",external);}
+      for(const user of index.usedBy.get(n.id)||[]){if(typedChecks>=4000){capped=true;break;}typedEdge(user,n.id,"proof",external);}
+      for(const r of n.related){if(typedChecks>=4000){capped=true;break;}typedEdge(n.id,r.id,r.kind,external);}
+      for(const r of index.relatedBy.get(n.id)||[]){if(typedChecks>=4000){capped=true;break;}typedEdge(r.source,n.id,r.kind,external);}
+    }
+  }
+  if(typedChecks>=4000)capped=true;
+  for(const n of typed)add(of(n));
+  if(wiki&&centerMeta){
+    let linkChecks=0;
+    const metaByPath=new Map([[center.path,centerMeta]]), localByPath=new Map();
+    const getMeta=f=>{
+      if(!metaByPath.has(f.path))metaByPath.set(f.path,metadata.getFileCache?.(f));
+      return metaByPath.get(f.path);
+    };
+    function matchesAnnotated(f,target){
+      if(target?.type!=="heading")return null;
+      const name=neighborhoodHeadingKey(target.current.heading);
+      if(!localByPath.has(f.path))localByPath.set(f.path,local(f.path));
+      const matches=localByPath.get(f.path).filter(n=>neighborhoodHeadingKey(n.heading)===name);
+      const headingMatches=(getMeta(f)?.headings||[]).filter(h=>neighborhoodHeadingKey(h.heading)===name);
+      return matches.length===1&&headingMatches.length===1?of(matches[0]):null;
+    }
+    const anchor=sourceNode?neighborhoodNativeAnchor(centerMeta,sourceNode.heading):null;
+    const focused=sourceNode||center.subpath, resolved=sourceNode?anchor?.result:section;
+    function wikiLink(ref,sourceFile){
+      if(typeof ref.original!=="string"||!ref.original.startsWith("[[")||typeof ref.link!=="string")return null;
+      const i=ref.link.indexOf("#");
+      const parsed=typeof parseLinktext==="function"?parseLinktext(ref.link):{
+        path:i<0?ref.link:ref.link.slice(0,i),subpath:i<0?"":ref.link.slice(i)
+      };
+      const dest=parsed.path?metadata.getFirstLinkpathDest?.(parsed.path,sourceFile.path):sourceFile;
+      if(dest?.extension!=="md")return null;
+      const alias=neighborhoodWikiAlias(ref);
+      if(!parsed.subpath)return {dest,subpath:"",result:null,alias};
+      const meta=getMeta(dest),result=meta&&typeof resolveSubpath==="function"?resolveSubpath(meta,parsed.subpath):null;
+      return result?.type==="heading"||result?.type==="block"?{dest,subpath:parsed.subpath,result,alias}:null;
+    }
+    const toCard=({dest,subpath,result,alias},useAlias=false)=>matchesAnnotated(dest,result)||
+      native(dest.path,subpath,result?.type==="heading"?graphHeadingDisplay(result.current.heading):"",result,useAlias?alias:null);
+    function fromCard(source,ref){
+      const meta=getMeta(source),line=ref.position?.start?.line;
+      let nearest=null;
+      for(const h of meta?.headings||[]){
+        const at=h.position?.start?.line;
+        if(Number.isInteger(at)&&at<=line&&(!nearest||at>nearest.position.start.line))nearest=h;
+      }
+      const anchor=nearest&&neighborhoodNativeAnchor(meta,nearest.heading);
+      return anchor?toCard({dest:source,...anchor}):native(source.path);
+    }
+    if(!focused||resolved){
+      for(const ref of centerMeta.links||[]){
+        if(++linkChecks>1200){capped=true;break;}
+        if(focused){
+          const start=ref.position?.start;
+          if(!start||start.line<resolved.start.line||resolved.end&&(start.line>resolved.end.line||
+            start.line===resolved.end.line&&(start.col??0)>=(resolved.end.col??0)))continue;
+        }
+        const target=wikiLink(ref,file);
+        if(target)join(hub,toCard(target,true),"wiki");
+      }
+      const sources=request.wikiIncoming(center.path);
+      if(sources.length>120)capped=true;
+      for(const path of sources.slice(0,120)){
+        if(linkChecks>=1200)break;
+        if(!focused&&path===center.path)continue;
+        const from=vault.getAbstractFileByPath(path);
+        if(from?.extension!=="md")continue;
+        for(const ref of getMeta(from)?.links||[]){
+          if(++linkChecks>1200){capped=true;break;}
+          const target=wikiLink(ref,from);
+          if(target?.dest.path!==center.path)continue;
+          if(focused&&(!target.result||target.result.type!==resolved.type||target.result.start.line!==resolved.start.line))continue;
+          join(fromCard(from,ref),focused?hub:toCard(target),"wiki");
+        }
+      }
+      if(linkChecks>=1200)capped=true;
+    }
+  }
+  return {nodes:[...nodes.values()],links,outside:[],capped,centerId:hub.id};
 }
 function directCounts(nodes,links){
   const counts=new Map(nodes.map(n=>[n.id,0]));
@@ -1256,11 +1471,18 @@ function arrangeOverview(nodes,positions,spacing){
 let paperSvgSerial=0;
 async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   const request=src.trim().match(/^paper:\s*([A-Za-z][A-Za-z0-9._-]*)(?:\r?\nscope:\s*(cross))?$/);
-  const paper=request?.[1], cross=request?.[2]==="cross";
+  const paper=request?.[1];
   if(!paper)throw Error(graphText(startSettings,"overviewConfig"));
+  return showGraphOverview(app,el,ctx,{paper,scope:request[2]==="cross"?"cross":"paper"},getIndex,startSettings);
+}
+async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
+  const {paper,scope,sourcePath}=request, note=scope==="note",cross=scope==="cross",hood=scope==="neighborhood";
   const data=await getIndex(), settings=data.settings??startSettings,tr=graphTranslator(settings);
   if(ctx.isCurrent&&!ctx.isCurrent())return;
-  const {nodes,links,outside,papers,dropped}=cross?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
+  const {nodes,links,outside,papers,dropped,capped,centerId}=hood?neighborhoodProjection(app,data,request):note?overviewFromNote(data,sourcePath):
+    cross?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
+  const byId=hood?new Map(nodes.map(n=>[n.id,n])):null;
+  const recenterable=id=>hood&&id!==centerId&&byId.has(id);
   const counts=directCounts(nodes,links);
   const rawLayout=graphLayout(nodes,links,counts);
   const featured=[];
@@ -1291,7 +1513,7 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   const display=graphCol.createDiv({cls:"mg-overview-display"});
   const status=graphCol.createEl("p",{text:tr("overviewHint"),cls:"mg-overview-status"});
   const reader=new SourceReader(app,split,settings);
-  const bridgeDetail=cross?graphCol.createDiv({cls:"mg-bridge-detail"}):null;
+  const bridgeDetail=cross||hood?graphCol.createDiv({cls:"mg-bridge-detail"}):null;
   const pic=svg(display,"svg",{viewBox:`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`,role:"group","aria-label":tr("overviewAria")});
   const defs=svg(pic,"defs"), serial=++paperSvgSerial;
   const addMarker=which=>{
@@ -1428,18 +1650,20 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
       if(pinned)vertices.get(pinned)?.setAttribute("aria-pressed","true");
       lastPinned=pinned;
     }
-    if(focusButton)focusButton.disabled=!pinned||!nodeVisible(pinned);
+    if(focusButton)focusButton.disabled=!pinned||!nodeVisible(pinned)||(hood&&!recenterable(pinned));
     if(arrangeButton)arrangeButton.disabled=visibleNodes<2;
     if(bridgeDetail){
       bridgeDetail.empty();
-      const visibleLinks=[...hot].filter(({e})=>e.bridge);
+      const visibleLinks=[...hot].filter(({e})=>hood||e.bridge);
       if(visibleLinks.length){
         const list=bridgeDetail.createEl("ul");
         for(const {e} of visibleLinks){
           const fromId=e.aux?e.source:e.target,toId=e.aux?e.target:e.source;
-          const from=nodes.find(n=>n.id===fromId),to=nodes.find(n=>n.id===toId);
+          const from=hood?byId.get(fromId):nodes.find(n=>n.id===fromId),to=hood?byId.get(toId):nodes.find(n=>n.id===toId);
           const connector=hasRelationArrow(e.kind)?"→":"—";
-          list.createEl("li",{text:`${from?.paper} ${from?.label} ${connector} ${to?.paper} ${to?.label} · ${relationshipLabel(e.kind||"proof",settings)}`});
+          const label=e.kind==="wiki"?tr("neighborhoodWiki"):relationshipLabel(e.kind||"proof",settings);
+          list.createEl("li",{text:hood?`${from?.label} ${connector} ${to?.label} · ${label}`:
+            `${from?.paper} ${from?.label} ${connector} ${to?.paper} ${to?.label} · ${label}`});
         }
       }
     }
@@ -1476,6 +1700,7 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   };
   const resetSelection=()=>{pinned=null;highlight(null);reader.clear();};
   const focusNode=(id,prior=null)=>{
+    if(hood){if(recenterable(id))request.onCenter(byId.get(id).center);return;}
     if(focused||!id||!data.nodes.has(id))return;
     stopOverviewMotion();
     const oldSelection=prior?prior.selected:pinned;
@@ -1489,7 +1714,7 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
       transform();
     };
     mouseClicks=[];pane.hidden=true;focusPane.hidden=false;
-    focused=new NodeGraphSurface(app,data,id,focusPane,exit,cross?tr("backCross"):tr("backPaper"));
+    focused=new NodeGraphSurface(app,data,id,focusPane,exit,tr(note?"backNote":cross?"backCross":"backPaper"));
     focused.draw();
   };
   focusButton=button(controls,tr("focusNode"),()=>focusNode(pinned));
@@ -1531,13 +1756,16 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
     if(ctx.releaseGraph)ctx.releaseGraph();
     else{stopOverviewMotion();clearArrangeUndo();sizeObserver?.disconnect();reader.dispose();}
     el.empty();
-    try { await showPaperGraph(app,el,ctx,src,getIndex,settings); }
-    catch(e){if(!ctx.isCurrent||ctx.isCurrent())el.createEl("p",{text:tr("overviewError")+e.message,cls:"mg-warning"});}
+    try { await showGraphOverview(app,el,ctx,request,getIndex,settings); }
+    catch(e){if(!ctx.isCurrent||ctx.isCurrent())el.createEl("p",{text:tr(note||hood?"noteViewFail":"overviewError")+e.message,cls:"mg-warning"});}
   });
   const labelButton=button(controls,tr("allLabels"),()=>{
     allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();
   });
-  controls.createSpan({text:cross?tr("crossHelp"):tr("hubHelp")});
+  controls.createSpan({text:tr(hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
+  if(hood&&request.wiki)controls.createSpan({text:tr("neighborhoodWikiHelp")});
+  if(capped)graphCol.createEl("p",{text:tr("neighborhoodCapped"),cls:"mg-overview-status"});
+  else if(hood&&!links.length)graphCol.createEl("p",{text:tr("neighborhoodEmpty"),cls:"mg-overview-status"});
   const filters=pane.createDiv({cls:"mg-overview-filters"});
   pane.insertBefore(filters,shell);
   nodeLegend(filters,{
@@ -1563,7 +1791,8 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   if(outside.length)pane.createEl("p",{text:tr("outsideTargets",{count:outside.length}),cls:"mg-overview-status"});
   for(const e of links){
     const l=svg(layer,"line",{class:"mg-overview-edge"+(e.aux?" aux":"")+(e.bridge?" bridge":""),"marker-end":hasRelationArrow(e.kind)?(e.bridge?bridgeMarker:e.aux?auxMarker:solidMarker):"none"});
-    svg(l,"title",{},relationshipLabel(e.kind||"proof",settings));
+    if(e.kind==="wiki")l.style.strokeDasharray="2 5";
+    svg(l,"title",{},e.kind==="wiki"?tr("neighborhoodWiki"):relationshipLabel(e.kind||"proof",settings));
     const record={e,l};lines.push(record);
     for(const id of (e.source===e.target?[e.source]:[e.source,e.target])){
       if(!incident.has(id))incident.set(id,[]);
@@ -1576,7 +1805,8 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
     const r=positions.get(n.id).r;
     const info=nodeKindInfo(n.kind,settings);
     g.style.setProperty?.("--mg-kind",info.color);
-    svg(g,"title",{},tr("overviewNodeTooltip",{label:n.label+" · "+info.label+(cross?" · "+n.paper:""),count:counts.get(n.id)}));
+    svg(g,"title",{},tr("overviewNodeTooltip",{label:n.label+" · "+info.label+
+      (cross?" · "+n.paper:hood?" · "+n.path+(n.subpath||""):""),count:counts.get(n.id)}));
     svg(g,"circle",{r:Math.max(r+4,17),class:"mg-hit",fill:"transparent","aria-hidden":"true"});
     svg(g,"circle",{r,"data-incoming":counts.get(n.id),class:"mg-dot"});
     const label=svg(g,"text",{"text-anchor":"middle",y:r+16},shortGraphText(n.label,14));
@@ -1725,16 +1955,21 @@ function registerQueryApi(plugin,host){
   plugin.register(()=>{if(host.MathDependencyGraph===api)delete host.MathDependencyGraph;});
 }
 class PaperGraphView extends ItemView{
-  constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.paper="";this.scope="paper";this.sourcePath="";this.revision=0;this.renderChild=null;}
+  constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.paper="";this.scope="paper";this.sourcePath="";this.center=null;this.history=[];this.wiki=false;this.revision=0;this.renderChild=null;}
   getViewType(){return PAPER_VIEW;}
-  getDisplayText(){return graphText(this.plugin.settings,"paperGraph")+(this.paper?" · "+this.paper:"");}
+  getDisplayText(){
+    if(this.scope==="note")return graphText(this.plugin.settings,"noteGraph")+" · "+this.sourcePath.split("/").at(-1);
+    if(this.scope==="neighborhood")return graphText(this.plugin.settings,"neighborhoodGraph")+" · "+neighborhoodName(this.sourcePath);
+    return graphText(this.plugin.settings,"paperGraph")+(this.paper?" · "+this.paper:"");
+  }
   getIcon(){return "network";}
   getState(){return {...super.getState(),paper:this.paper,scope:this.scope,sourcePath:this.sourcePath};}
   async setState(state,result){
     await super.setState(state,result);
-    this.paper=typeof state?.paper==="string"&&ID.test(state.paper)?state.paper:"";
-    this.scope=state?.scope==="cross"?"cross":"paper";
+    this.scope=["note","neighborhood","cross"].includes(state?.scope)?state.scope:"paper";
+    this.paper=(this.scope==="paper"||this.scope==="cross")&&typeof state?.paper==="string"&&ID.test(state.paper)?state.paper:"";
     this.sourcePath=typeof state?.sourcePath==="string"?state.sourcePath:"";
+    this.center={path:this.sourcePath};this.history=[];this.wiki=false;
     await this.render();
   }
   async onOpen(){await this.render();}
@@ -1744,12 +1979,25 @@ class PaperGraphView extends ItemView{
   }
   async render(){
     const rev=++this.revision,settings=this.plugin.settings,tr=graphTranslator(settings);this.clearGraphChild();this.contentEl.empty();
-    if(!this.paper)return;
-    this.contentEl.createEl("h2",{text:tr("paperGraph")+" · "+this.paper});
-    const scopeToggle=this.contentEl.createDiv({cls:"mg-controls"});
-    button(scopeToggle,this.scope==="cross"?tr("viewSingle"):tr("viewCross"),()=>{
-      this.scope=this.scope==="cross"?"paper":"cross";void this.render();
-    });
+    const note=this.scope==="note",hood=this.scope==="neighborhood";
+    if((note||hood)?!this.sourcePath:!this.paper)return;
+    this.contentEl.createEl("h2",{text:hood?tr("neighborhoodGraph")+" · "+this.center.path+(this.center.subpath||"")+(this.center.id?" · "+this.center.id:""):
+      note?tr("noteGraph")+" · "+this.sourcePath:tr("paperGraph")+" · "+this.paper});
+    if(hood){
+      const tools=this.contentEl.createDiv({cls:"mg-controls"});
+      if(this.history.length)button(tools,tr("neighborhoodBack"),()=>{this.center=this.history.pop();void this.render();});
+      const toggle=button(tools,tr(this.wiki?"neighborhoodHideWiki":"neighborhoodShowWiki"),()=>{this.wiki=!this.wiki;void this.render();});
+      toggle.setAttribute("aria-pressed",String(this.wiki));
+      if(!this.center.id)button(tools,tr("neighborhoodOpen"),async()=>{
+        try{await this.app.workspace.openLinkText(this.center.path+(this.center.subpath||""),this.center.path,true);}
+        catch(e){new Notice(tr("readerOpenFail")+(e?.message??String(e)));}
+      });
+    }else if(!note){
+      const scopeToggle=this.contentEl.createDiv({cls:"mg-controls"});
+      button(scopeToggle,this.scope==="cross"?tr("viewSingle"):tr("viewCross"),()=>{
+        this.scope=this.scope==="cross"?"paper":"cross";void this.render();
+      });
+    }
     const body=this.contentEl.createDiv();
     const ctx={
       sourcePath:this.sourcePath,
@@ -1760,8 +2008,19 @@ class PaperGraphView extends ItemView{
         this.clearGraphChild();this.renderChild=this.addChild(child);
       }
     };
-    try{await showPaperGraph(this.app,body,ctx,"paper: "+this.paper+(this.scope==="cross"?"\nscope: cross":""),()=>this.plugin.getIndex(),settings);}
-    catch(e){if(rev===this.revision)body.createEl("p",{text:tr("paperViewFail")+e.message,cls:"mg-warning"});}
+    const request={scope:this.scope,paper:this.paper,sourcePath:this.sourcePath};
+    if(hood)Object.assign(request,{
+      center:this.center,wiki:this.wiki,
+      localNodes:path=>this.plugin.cache.get(path)?.parsed.nodes,
+      wikiIncoming:path=>this.plugin.neighborhoodWikiIncoming(path),
+      onCenter:target=>{
+        if(rev!==this.revision)return;
+        if(this.history.length===24)this.history.shift();
+        this.history.push(this.center);this.center=target;void this.render();
+      }
+    });
+    try{await showGraphOverview(this.app,body,ctx,request,()=>this.plugin.getIndex(),settings);}
+    catch(e){if(rev===this.revision)body.createEl("p",{text:tr(note||hood?"noteViewFail":"paperViewFail")+e.message,cls:"mg-warning"});}
   }
 }
 class QuickGraphModal extends Modal{
@@ -2513,6 +2772,10 @@ class MathGraphPrototype extends Plugin {
     for(const event of ["create","modify","delete","rename"]){
       this.registerEvent(this.app.vault.on(event,invalidate));
     }
+    this.wikiBacklinks=null;
+    if(this.app.metadataCache?.on)this.registerEvent(this.app.metadataCache.on("resolved",()=>{this.wikiBacklinks=null;}));
+    for(const event of ["rename","delete"])this.registerEvent(this.app.vault.on(event,()=>{this.wikiBacklinks=null;}));
+    this.register(()=>{this.wikiBacklinks=null;});
     this.registerView(PAPER_VIEW,leaf=>new PaperGraphView(leaf,this));
     this.addSettingTab(new MathGraphSettingsTab(this));
     this.register(()=>this.quickGraph?.close());
@@ -2559,14 +2822,15 @@ class MathGraphPrototype extends Plugin {
     return this.openFromActiveNote(scope).catch(e=>new Notice(graphText(this.settings,scope==="cross"?"openCrossFail":"paperOpenFail")+e.message));
   }
   installLocaleCommands(){
-    const entries=[["open-paper-graph","openPaper","paper"],["open-paper-bridge","openCross","cross"]];
+    const entries=[["open-paper-graph","openPaper","paper"],["open-paper-bridge","openCross","cross"],["open-note-graph","openNote","note"],["open-note-neighborhood","openNeighborhood","neighborhood"]];
     if(this.localeCommandsRegistered){
       if(typeof this.removeCommand!=="function")return;
       for(const [id] of entries)this.removeCommand(id);
       this.removeCommand("add-graph-relationship");
       this.removeCommand("insert-graph-node-template");
     }
-    for(const [id,key,scope] of entries)this.addCommand({id,name:graphText(this.settings,key),callback:()=>void this.launchPaper(scope)});
+    for(const [id,key,scope] of entries)this.addCommand({id,name:graphText(this.settings,key),callback:()=>void
+      (scope==="note"||scope==="neighborhood"?this.launchNoteGraph(scope):this.launchPaper(scope))});
     this.addCommand({id:"add-graph-relationship",name:graphText(this.settings,"addRelationship"),
       editorCallback:(editor,ctx)=>void openGraphAuthoring(this,editor,ctx).catch(e=>
         graphAuthorNotice(this,"authorFailed",{message:e?.message??String(e)}))});
@@ -2610,6 +2874,37 @@ class MathGraphPrototype extends Plugin {
     const clear=()=>{if(this.settingsWrite===task)this.settingsWrite=null;};
     void task.then(clear,clear);
     return task;
+  }
+  neighborhoodWikiIncoming(path){
+    const map=this.app.metadataCache?.resolvedLinks;
+    if(!map)return [];
+    if(this.wikiBacklinks?.source!==map){
+      const byTarget=new Map();
+      for(const [from,destinations] of Object.entries(map)){
+        if(!from.endsWith(".md"))continue;
+        for(const to of Object.keys(destinations||{})){
+          if(!to.endsWith(".md"))continue;
+          if(!byTarget.has(to))byTarget.set(to,[]);
+          byTarget.get(to).push(from);
+        }
+      }
+      this.wikiBacklinks={source:map,byTarget};
+    }
+    return this.wikiBacklinks.byTarget.get(path)||[];
+  }
+  async launchNoteGraph(scope="note"){
+    const ws=this.app.workspace,file=ws.getActiveFile();
+    if(file?.extension!=="md"){new Notice(graphText(this.settings,"openNoteFirst"));return;}
+    const sourcePath=file.path;
+    try{
+      let leaf=ws.getLeavesOfType(PAPER_VIEW).find(l=>{
+        const state=l.getViewState()?.state;
+        return state?.scope===scope&&state.sourcePath===sourcePath;
+      });
+      if(!leaf)leaf=ws.getLeaf("tab");
+      await leaf.setViewState({type:PAPER_VIEW,active:true,state:{scope,sourcePath}});
+      await ws.revealLeaf(leaf);
+    }catch(e){new Notice(graphText(this.settings,"noteViewFail")+(e?.message??String(e)));}
   }
   async activePaperContext(){
     const file=this.app.workspace.getActiveFile();

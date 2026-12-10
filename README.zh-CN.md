@@ -8,17 +8,20 @@
 
 ## 1. 安装
 
-1. 从 [GitHub 仓库](https://github.com/I0amLK/Math-graph-plugin)下载代码并解压。只需要同一版本的 `main.js`、`manifest.json`、`styles.css` 三个文件，不需要 Node.js 或编译。
-2. 把三个文件放进目标 Obsidian 库的 `.obsidian/plugins/math-dependency-prototype/`。如果库使用自定义配置目录，把 `.obsidian` 换成对应目录。
-3. 打开 Obsidian，在 **设置 → 第三方插件** 启用 **Math Dependency Prototype**。更新时替换三个文件，必要时重启 Obsidian。见 [Obsidian 插件安装说明](https://docs.obsidian.md/plugins/build)。
+先在 Obsidian 打开 **设置 → 第三方插件 → 浏览**，搜索 **Math Dependency Prototype**。点 **安装**，再点 **启用**。更新可在第三方插件页点 **检查更新**。
 
-插件声明的最低 Obsidian 版本是 **1.5.0**。
+如果目录尚未提供更新，或者你希望手动安装，可从 [GitHub 0.7.20 发布页](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.20) 下载同一版本的 `main.js`、`manifest.json`、`styles.css`，放进库的 `.obsidian/plugins/math-dependency-prototype/` 后启用。使用自定义配置目录的库，把 `.obsidian` 换成对应目录。不需要 Node.js 或编译。插件声明的最低 Obsidian 版本是 **1.5.0**。
+
+### 0.7.20 新增的两个笔记视图
+
+- **打开当前笔记关系图谱**：只显示当前 Markdown 文件内的已标注节点和关系，不需要 `paper_id`。聚焦节点后仍可沿已标注的关系查看其他笔记。
+- **打开笔记邻域图**：查看直接连入、连出的关系。点 **显示普通 Wiki 链接**，没有标注的笔记也能用点线看到双链。比如 `[[笔记#小节|简称]]` 显示「简称」，原文仍跳到该小节。双击节点（手机用 **以它为中心**）可换中心；点 **返回上一个中心** 回去。
 
 > **先看版本。** 类型和关系名称设置需要 **0.7.5 或更新版本**。如果仍用 [0.7.2](https://github.com/I0amLK/Math-graph-plugin/tree/128dce654171a7b328d2cdddc8ea6d7dc181db67)，插件设置页只有「论文关系图谱 → 查看关系图」；跳过第 2、6 节，在第 3 节的同一个示例里删掉所有 `kind:` 行即可。
 
 ## 2. 先在设置里定义节点类型
 
-打开 **设置 → Math Dependency Prototype**，在 **显示预设** 选择 **通用（不按标题归类）**。接着进入 **节点类型 → 管理类型 → 添加类型**，把下面三种类型逐条填入并保存：
+打开 **设置 → Math Dependency Prototype**。这份示例会显式填写节点类型，不用启用标题自动分类。进入 **节点类型 → 管理类型 → 添加类型**，把下面三种类型逐条填入并保存：
 
 | 用在哪些节点 | 类型键 | 显示名称 | 颜色 |
 | --- | --- | --- | --- |
@@ -243,6 +246,6 @@ obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGrap
 
 ## 数据访问与许可
 
-插件在本地运行，不要求账号，不发送网络请求，也不收集遥测数据。为查找跨笔记关系，插件通过 Obsidian 的 Vault API 枚举并读取当前库的 Markdown 文件，只把图谱所需的标题和标注纳入索引，不上传笔记，也不访问库外文件。浏览图谱是只读操作；只有主动调用编辑命令才会插入或更新标注。
+插件在本地运行，不要求账号，不发送网络请求，也不收集遥测数据。为查找跨笔记关系，插件通过 Obsidian 的 Vault API 枚举并读取当前库的 Markdown 文件，只把图谱所需的标题和标注纳入索引。普通双链视图使用 Obsidian 的本地链接缓存，不上传笔记，也不访问库外文件。浏览图谱是只读操作；只有主动调用编辑命令才会插入或更新标注。
 
 [MIT 许可证](LICENSE)。

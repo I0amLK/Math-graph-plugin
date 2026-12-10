@@ -6,6 +6,17 @@ English · [简体中文](README.zh-CN.md) (family-tree walkthrough)
 
 [Obsidian’s built-in Graph view](https://obsidian.md/help/plugins/graph) shows **which notes link to each other**. Math Graph shows **how specific pieces of content are related**. A heading can be its own node, even when several nodes share one Markdown file. The graph follows the relationships you record, so a reference doesn’t automatically become a prerequisite. Click a node to read its section without leaving the graph.
 
+## Install
+
+In Obsidian, go to **Settings → Community plugins → Browse** and search for **Math Dependency Prototype**. Choose **Install**, then **Enable**. For updates, use **Check for updates**.
+
+If the update is not offered yet, or if you prefer a manual installation, download `main.js`, `manifest.json`, and `styles.css` from the [0.7.20 GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.20). Put all three in the same vault folder, `.obsidian/plugins/math-dependency-prototype/`, and enable the plugin. If your vault uses a custom configuration folder, use it in place of `.obsidian`. The plugin declares Obsidian 1.5.0 as its minimum version.
+
+## What’s new in 0.7.20
+
+- **Open current note graph** shows annotated nodes and their connections within the active Markdown file, without a `paper_id`. Focus a node to follow explicit relationships outside that file.
+- **Open note neighborhood** shows explicit connections one hop in either direction. Turn on **Show ordinary wiki links** to include dotted connections, even in unannotated notes. A link such as `[[Note#Section|Short name]]` uses the alias as its caption without changing where it opens. Double-click a node (or use **Focus this node**) to change the center and **Back to previous center** to return.
+
 ## Example: Dinner at 7
 
 Your dinner note links to the grocery list. Obsidian’s graph shows that link. Math Graph answers a different question: **What needs to happen before we can serve?** Buy groceries, prep the ingredients, and cook, in that order. Set the table in parallel. The playlist is related, but it can wait.
@@ -18,7 +29,7 @@ Your dinner note links to the grocery list. Obsidian’s graph shows that link. 
 
 ### 1. Open the finished plan
 
-Download `main.js`, `manifest.json`, and `styles.css` from the same [GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases). Put them in your vault’s `.obsidian/plugins/math-dependency-prototype/` folder and enable **Math Dependency Prototype** in **Settings → Community plugins**. The screenshots illustrate the workflow available in [0.7.19](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.19); a few button labels may vary by version. The plugin declares Obsidian 1.5.0 as its minimum version.
+Install the plugin using the steps above. The screenshots show the workflow in 0.7.19; a few button labels may vary by version.
 
 Save [Dinner at 7](examples/readme/Dinner%20at%207%20-%20README%20Demo.md) and [Grocery List](examples/readme/Grocery%20List%20-%20README%20Demo.md) in the same folder in your vault. Keep the filenames and use only one copy of the example per vault; node IDs must be unique. Select **Interface language → English** to match the buttons below. The dinner note uses explicit types, so you do not need to change how headings are classified.
 
@@ -41,7 +52,7 @@ kind: task
 depends_on: [MGP-DINNER-BUY]
 ```
 
-The last line means **Prep ingredients requires Buy groceries**. Use `depends_on` for direct prerequisites and `related_to` for optional links like the playlist. Don’t list indirect prerequisites: the graph follows the chain for you. Ordinary Obsidian links and tags don’t create Math Graph edges.
+The last line means **Prep ingredients requires Buy groceries**. Use `depends_on` for direct prerequisites and `related_to` for optional links like the playlist. Don’t list indirect prerequisites: the graph follows the chain for you. Tags and ordinary Obsidian links never become prerequisites. Ordinary wiki links appear only in the neighborhood view when you turn them on.
 
 Place each block under a distinct heading. Only `id` is required: it identifies the node across the vault. The heading locates the source text, `title` supplies the display name, and `kind` is optional.
 
@@ -172,6 +183,6 @@ Wait for `ready: true` before querying. The last line returns the five nodes and
 
 ## Data access and license
 
-Math Dependency Prototype runs locally, without an account, network requests, or telemetry. To find relationships across notes, it enumerates Markdown files in the current vault and reads them through Obsidian’s Vault API. It indexes the headings and graph annotations it needs; it does not upload note contents or access files outside the vault. Browsing a graph is read-only. The editor commands insert or update annotations only when you invoke them.
+Math Dependency Prototype runs locally, without an account, network requests, or telemetry. To find relationships across notes, it enumerates Markdown files in the current vault and reads them through Obsidian’s Vault API. It indexes the headings and graph annotations it needs. The optional wiki-link display reads Obsidian’s local link metadata. The plugin does not upload note contents or access files outside the vault. Browsing a graph is read-only. The editor commands insert or update annotations only when you invoke them.
 
 [MIT license](LICENSE).
