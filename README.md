@@ -10,12 +10,27 @@ English · [简体中文](README.zh-CN.md) (family-tree walkthrough)
 
 In Obsidian, go to **Settings → Community plugins → Browse** and search for **Math Dependency Prototype**. Choose **Install**, then **Enable**. For updates, use **Check for updates**.
 
-If the update is not offered yet, or if you prefer a manual installation, download `main.js`, `manifest.json`, and `styles.css` from the [0.7.20 GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases/tag/0.7.20). Put all three in the same vault folder, `.obsidian/plugins/math-dependency-prototype/`, and enable the plugin. If your vault uses a custom configuration folder, use it in place of `.obsidian`. The plugin declares Obsidian 1.5.0 as its minimum version.
+If the update is not offered yet, or if you prefer a manual installation, download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases/latest). Put all three in the same vault folder, `.obsidian/plugins/math-dependency-prototype/`, and enable the plugin. If your vault uses a custom configuration folder, use it in place of `.obsidian`. The plugin declares Obsidian 1.5.0 as its minimum version.
 
-## What’s new in 0.7.20
+## Choose a graph
 
-- **Open current note graph** shows annotated nodes and their connections within the active Markdown file, without a `paper_id`. Focus a node to follow explicit relationships outside that file.
-- **Open note neighborhood** shows explicit connections one hop in either direction. Turn on **Show ordinary wiki links** to include dotted connections, even in unannotated notes. A link such as `[[Note#Section|Short name]]` uses the alias as its caption without changing where it opens. Double-click a node (or use **Focus this node**) to change the center and **Back to previous center** to return.
+Open a Markdown note and click **Graph** in Obsidian’s ribbon, or choose **Graph…** in the note’s file menu. The launcher offers views for that note, not whichever tab happens to be active. In the editor, it can offer the node under the cursor when it can identify that node. Opening the menu alone does not read notes or build a graph.
+
+| View | What it shows |
+| --- | --- |
+| **Node graph** | A focused node, its prerequisites, uses, and auxiliary connections. Choose a relationship tab and follow up to the nearest 30 nodes. |
+| **Note graph** | Annotated nodes and relationships inside one Markdown file, without a `paper_id` (up to 150 nodes). |
+| **Note neighbourhood** | One-hop connections, with up to 30 nodes and 180 edges. **Show ordinary wiki links** adds dotted links; it does not turn them into proof dependencies. |
+| **Paper graph** / **Cross-paper graph** | A `paper_id` group (up to 150 nodes), or a smaller view of relationships between papers (up to 38 nodes). |
+| **Whole-group graph…** | Annotated nodes in a folder you choose, or in notes carrying an existing Obsidian tag. The view supports up to 1,800 nodes, 12,000 relationships, and 128 groups. No extra note or Base is required. |
+
+The Canvas overview groups related nodes spatially. Choose **Layout → Proof tiers** to read dependencies in layers. **Full screen graph** enlarges an overview without losing your place; select **Exit full screen** or press Esc to return. Clicking a node shows its section in the graph’s reader. Use **Open note in a tab** to switch to the source note. If the heading is repeated in that note, the plugin opens the note without choosing an ambiguous section.
+
+Use **Filter graph** to show matches by full title, node ID, or annotation tag. **Include directly linked nodes** keeps immediate context; it does not invent shortcuts through hidden nodes. **Clear keyword** restores the prior graph view, without changing type filters or chapter folds.
+
+In a whole-group graph, **Ranked nodes** searches and jumps to a node rather than filtering the graph. **Proof uses** starts with direct uses. Choose up to two or three steps to count distinct downstream results, or select **Total connections** to include incoming and outgoing relationships of all typed relationships in the scope. Ranking counts use the full scope and do not change when you fold a chapter or filter the view.
+
+Solid proof arrows point from **prerequisite to result** in both overview and focused views. The read-only API still reports proof edges as result → prerequisite. See the [changelog](CHANGELOG.md) for changes by release.
 
 ## Example: Dinner at 7
 
@@ -29,11 +44,11 @@ Your dinner note links to the grocery list. Obsidian’s graph shows that link. 
 
 ### 1. Open the finished plan
 
-Install the plugin using the steps above. The screenshots show the workflow in 0.7.19; a few button labels may vary by version.
+Install the plugin using the steps above. The screenshots show the earlier 0.7.19 interface; the current layout and some buttons look different.
 
 Save [Dinner at 7](examples/readme/Dinner%20at%207%20-%20README%20Demo.md) and [Grocery List](examples/readme/Grocery%20List%20-%20README%20Demo.md) in the same folder in your vault. Keep the filenames and use only one copy of the example per vault; node IDs must be unique. Select **Interface language → English** to match the buttons below. The dinner note uses explicit types, so you do not need to change how headings are classified.
 
-With **Dinner at 7** open, run **Open current paper graph** from the command palette. The note’s `paper_id: demo-dinner-at-seven` puts its six sections in one group. “Paper” is the plugin’s name for a group, not a requirement to use an academic paper. You can give several notes the same `paper_id` to view them together. A single node’s graph needs no `paper_id`.
+With **Dinner at 7** open, choose **Graph → Paper graph** in the ribbon. You can also right-click the Markdown file and choose **Graph… → Paper graph**, or use **Open current paper graph** from the command palette. The note’s `paper_id: demo-dinner-at-seven` puts its six sections in one group. “Paper” is the plugin’s name for a group, not a requirement to use an academic paper. You can give several notes the same `paper_id` to view them together. A single node’s graph needs no `paper_id`.
 
 The overview draws solid arrows in the order work needs to happen: **Buy groceries → Prep ingredients → Cook dinner → Serve dinner**. **Set the table → Serve dinner** is a parallel branch. The playlist is linked by a dashed line and doesn’t block dinner.
 
@@ -73,11 +88,13 @@ To try **Add graph relationship**, remove only the playlist’s `related_to:` li
 
 In **Reading view**, select **View node graph · MGP-DINNER-PREP** below **Prep ingredients**. Choose **Prerequisites → 1 level** to see **Buy groceries**. Click the groceries node to read its section while **Prep ingredients** stays in focus.
 
-Then open **View node graph · MGP-DINNER-SERVE** under **Serve dinner**. **1 level** shows cooking and setting the table. **Nearest 30 nodes** follows the chain farther to prep and groceries. **Related** shows the playlist instead. In this focused graph the solid arrows point from the task to what it requires, the reverse of the overview’s reading order.
+Then open **View node graph · MGP-DINNER-SERVE** under **Serve dinner**. **1 level** shows cooking and setting the table. **Nearest 30 nodes** follows the chain farther to prep and groceries. **Related** shows the playlist instead. The focused graph uses the same visual direction as the overview: solid arrows point from what a task requires to the task itself.
 
 Double-click a node on desktop, or select it and use **Focus this node**, to put it at the center. Use **Back to previous focus** to return.
 
 ![The Prep ingredients local graph shows Buy groceries as its prerequisite, with the source reader beside the graph](examples/readme/prep-local-graph-and-source.png)
+
+*Older focused-view screenshot. The current arrows point from Buy groceries to Prep ingredients.*
 
 ### 4. Make the plan easier to scan
 
@@ -91,7 +108,7 @@ Without custom display types, the dinner nodes start gray. In **Settings → Mat
 
 Next, open **Connection names → Edit names**. Change the label for `depends_on` (**Direct dependency** or **Proof dependency**) to **Requires**. Change **Note / comparison** (`related_to @note`) to **Nice to have**, then click **Save**.
 
-Reopen the whole plan: the node colors distinguish tasks, the serving milestone, and the optional playlist. The solid-line legend now says **Requires**; the dashed legend still groups all auxiliary connections. To see **Nice to have** by name, reopen the local graph for **Serve dinner** and select **All connections**. Both names appear in the summary, and on desktop you can hover over an edge to see its name.
+Reopen the whole plan: the node colors distinguish tasks, the serving milestone, and the optional playlist. The solid-line legend now says **Requires**; the dashed legend still groups all auxiliary connections. To see **Nice to have** by name, reopen the local graph for **Serve dinner** and select **All connections**. Both names appear in the relationship summary.
 
 | Before adding custom display types | After setting types and connection names |
 | --- | --- |

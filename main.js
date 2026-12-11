@@ -1,5 +1,5 @@
 "use strict";
-const { Plugin, Modal, MarkdownRenderChild, ItemView, FuzzySuggestModal, Notice, PluginSettingTab, Setting, MarkdownRenderer, parseLinktext, resolveSubpath, stripHeading, stripHeadingForLink } = require("obsidian");
+const { Plugin, TFile, Menu, Platform, BasesView, NullValue, Modal, MarkdownRenderChild, ItemView, FuzzySuggestModal, Notice, PluginSettingTab, Setting, MarkdownRenderer, getAllTags, parseLinktext, resolveSubpath, stripHeading, stripHeadingForLink } = require("obsidian");
 const PAPER_VIEW="math-dependency-paper-view";
 const TAG = "math-dependency";
 const ID = /^[a-zA-Z][a-zA-Z0-9._-]*$/;
@@ -44,9 +44,8 @@ const GRAPH_MESSAGES=Object.freeze({
   lineLegend:["连线图例","Edge legend"],
   lineAux:["虚线 · 辅助关系","Dashed · Auxiliary connections"],
   lineCross:["强调色 · 跨论文","Accent color · Cross-paper"],
-  lineSolid:["实线 · {label}","Solid · {label}"],
-  lineOverviewProof:["实线 · {label}（前置 → 结果）","Solid · {label} (prerequisite → result)"],
-  diagramAria:["节点关系图；实线为{label}，虚线为辅助关系","Node graph. Solid edges: {label}; dashed edges: auxiliary connections."],
+  lineVisualProof:["实线 · {label}（前置 → 结果）","Solid · {label} (prerequisite → result)"],
+  diagramAria:["节点关系图。{label}用实线，箭头从前置指向结果；辅助关系用虚线。","Node graph. Solid {label} arrows go from prerequisite to result. Dashed edges are auxiliary connections."],
   missingSuffix:["（未解析）"," (unresolved)"],
   readerAria:["节点正文阅读区","Source text reader"],
   readerCleanup:["无法清理正文预览组件","Could not clean up the source preview component"],
@@ -58,6 +57,7 @@ const GRAPH_MESSAGES=Object.freeze({
   readerLoading:["正在载入正文…","Loading source text…"],
   readerFileGone:["原笔记已移动或找不到。","The source note may have moved or is missing."],
   readerHeadingGone:["未找到唯一标题：","No unique heading found: "],
+  readerAnchorAmbiguous:["存在同名标题，已打开笔记，未跳到指定小节。","This title appears more than once. Opened the note without jumping to a section."],
   readerEmpty:["这个标题下没有可预览的正文。","There is no text to preview below this heading."],
   readerFail:["无法预览：","Could not preview: "],
   backFocus:["返回上一个中心","Back to previous focus"],
@@ -123,6 +123,8 @@ const GRAPH_MESSAGES=Object.freeze({
   undoArrange:["撤销整理","Undo tidy layout"],
   undoArrangeHelp:["撤回上一次整理；拖动节点、改变间距或切换节点筛选会清除记录","Undo the last arrangement. Dragging nodes, changing spacing or filtering clears the undo history."],
   resetView:["重置视图","Reset view"],
+  fitView:["适应图谱","Fit graph"],
+  fitViewHelp:["让所有可见节点进入视图，不改节点位置。","Fit all visible nodes without changing their positions."],
   hideAux:["隐藏辅助线","Hide auxiliary edges"],
   showAux:["显示辅助线","Show auxiliary edges"],
   reread:["重新读取标注","Reload annotations"],
@@ -135,11 +137,37 @@ const GRAPH_MESSAGES=Object.freeze({
   spacingLabel:["节点间距 {percent}%","Node spacing {percent}%"],
   crossDropped:["另有 {count} 条跨论文边超出当前范围。","Cross-paper edges outside this view: {count}."],
   outsideTargets:["另有 {count} 个本篇之外或未定位的目标，未画入此图。","Targets omitted because they are unresolved or outside this paper: {count}."],
-  overviewActive:["{label} · 直接依赖 {prerequisites} 个前置 · 被 {inbound} 个结果直接使用","{label} · Direct prerequisites: {prerequisites} · Direct dependents: {inbound}"],
+  overviewActive:["直接依赖 {prerequisites} 个前置 · 被 {inbound} 个结果直接使用","Direct prerequisites: {prerequisites} · Direct dependents: {inbound}"],
   overviewSummary:["{visibleNodes}/{nodes} 个节点 · {edges} 条连线。{hint}","Nodes: {visibleNodes}/{nodes} · Edges: {edges}. {hint}"],
   overviewMouseHelp:["单击看正文，双击切换中心；拖空白平移，滚轮、双指或 ＋／− 缩放。","Click to read or double-click to focus. Drag empty space to pan. Scroll, pinch or use +/− to zoom."],
   overviewNothingVisible:["点上方的「显示全部类型」恢复。","Select Show all types to restore the view."],
   overviewNodeTooltip:["{label} · 被 {count} 个结果直接使用","{label} · Direct dependents: {count}"],
+  basesGraph:["分组证明关系图","Grouped proof graph"],
+  basesHelp:["只显示此 Bases 视图内两端都匹配的直接证明依赖。点组可查看相邻连线，点线可查看具体依据。","Only direct proof dependencies with both ends in this Bases view are shown. Select a group to browse its connections, or select a line to inspect the proofs."],
+  basesConfigure:["请在 Bases 的「分组」中选择一个笔记属性，例如 paper_id。","In Bases → Group, select a note property such as paper_id."],
+  basesAmbiguous:["同一笔记落入多个分组。请选择每篇笔记只有一个值的分组属性。","A note appears in multiple groups. Choose a grouping property with only one value per note."],
+  basesUngrouped:["未分组","Ungrouped"],
+  basesEmpty:["此 Bases 视图没有匹配的图谱节点。","This Bases view has no matching graph nodes."],
+  basesLimit:["当前范围超过安全上限（{limit} {unit}）。请缩小 Bases 筛选范围。没有显示不完整的图。","This view exceeds the safety limit ({limit} {unit}). Narrow the Bases filter. No partial graph was drawn."],
+  basesUnitFiles:["篇笔记","notes"],
+  basesUnitGroups:["个组","groups"],
+  basesUnitNodes:["个标注节点","annotated nodes"],
+  basesUnitBundles:["条组间连线","group connections"],
+  basesUnitChecks:["条候选证明依赖","candidate proof dependencies"],
+  basesSummary:["{groups} 组 · {nodes} 个节点 · {links} 条组间连线，包含 {cross} 条直接证明依赖","{groups} groups · {nodes} annotated nodes · {links} group connections containing {cross} direct proof dependencies"],
+  basesGroupSummary:["{name} · {nodes} 个节点 · {inner} 条组内证明依赖","{name} · {nodes} nodes · {inner} within-group proof dependencies"],
+  basesNoCross:["没有在筛选范围内连接其他组的证明依赖。","No proof dependencies connect this group to another group in the filtered view."],
+  basesProofPanel:["组间证明依赖","Proofs between groups"],
+  basesProofHint:["点击一条箭头，或先点一个组再选择连线。","Select an arrow, or select a group first and choose a connection."],
+  basesBundle:["{from} → {to} · {count} 条直接证明依赖","{from} → {to} · {count} direct proof dependencies"],
+  basesShowGroup:["查看 {name} 的连线","Show connections for {name}"],
+  basesProofRange:["第 {start}–{end} 条，共 {count} 条","{start}–{end} of {count}"],
+  basesPrevious:["上一页","Previous"],
+  basesNext:["下一页","Next"],
+  basesSourceTip:["在新标签页打开 {name}","Open {name} in a new tab"],
+  basesProofDirection:["前置 → 结果","Prerequisite → result"],
+  basesReadFail:["无法显示分组证明关系图：","Could not display the grouped proof graph: "],
+  basesChanged:["笔记仍在更新。稍候会尝试重新读取。","Notes are still changing. The graph will retry shortly."],
   paperGraph:["论文关系图谱","Paper graph"],
   viewSingle:["查看单篇","Show single paper"],
   viewCross:["查看跨论文关联","Show cross-paper connections"],
@@ -200,13 +228,73 @@ const GRAPH_MESSAGES=Object.freeze({
   settingsReadFail:["无法读取图谱设置，已使用默认值。","Could not read graph settings. Defaults are in use."],
   apiFail:["无法开放图谱查询接口：","Could not register the graph query API: "],
   noPaperIdsPicker:["这个库还没有带 paper_id 的定理标注。","No annotated nodes with paper_id were found in this vault."],
+  openBook:["打开整组关系图","Open whole-group graph"],
+  bookGraph:["整组关系图","Whole-group graph"],
+  bookChoose:["选择当前笔记所在的文件夹或已有标签","Choose an ancestor folder or an existing tag on this note"],
+  bookFolder:["文件夹 · {name}","Folder · {name}"],
+  bookTag:["标签 · {name}","Tag · {name}"],
+  bookNeedNote:["先打开一篇笔记，再选择它所在的文件夹或已有标签。","Open a note first, then choose one of its folders or existing tags."],
+  bookEmpty:["所选范围内没有可绘制的标注节点。","No annotated nodes were found in this scope."],
+  bookCap:["整组视图最多支持 {nodes} 个节点、{edges} 条关系、{groups} 个分组。请选择更小范围。","The whole-group view supports up to {nodes} nodes, {edges} relationships and {groups} groups. Choose a smaller scope."],
+  bookUngrouped:["未分组（无 paper_id）","Ungrouped (no paper_id)"],
+  bookChapters:["折叠或展开分组","Collapse or expand groups"],
+  bookChapLine:["{name} · {count} 个节点","{name} · {count} nodes"],
+  overviewFullscreen:["全屏图谱","Full screen graph"],
+  overviewExitFullscreen:["退出全屏","Exit full screen"],
+  overviewFullscreenTip:["放大图谱工作区，按 Esc 退出","Expand the graph workspace. Press Esc to exit."],
+  overviewExitFullscreenTip:["恢复原来的图谱窗格，也可按 Esc","Restore the graph pane. You can also press Esc."],
+  bookExpand:["展开全部","Expand all groups"],
+  bookCollapse:["折叠全部","Collapse all groups"],
+  keywordFilter:["筛选图谱","Filter graph"],
+  keywordEntryLabel:["关键词","Keyword"],
+  keywordPlaceholder:["输入标题、ID 或标签","Enter a title, ID or tag"],
+  keywordContext:["显示直接相连节点","Include directly linked nodes"],
+  keywordClear:["清除关键词","Clear keyword"],
+  keywordResults:["匹配 {direct} 个，另显示 {near} 个直接相连节点。","{direct} matches and {near} directly linked nodes."],
+  keywordNoneVisible:["当前没有显示的匹配节点。","No matching nodes are currently visible."],
+  keywordNoMatch:["此图谱内没有匹配节点。","No matches in this graph."],
+  keywordHidden:["另有 {count} 个匹配被现有筛选隐藏。","{count} additional matches are hidden by existing filters."],
+  keywordFolded:["其中 {count} 个位于已折叠分组。","{count} of those matches are in collapsed groups."],
+  bookLayout:["布局","Layout"],
+  bookLayoutOverview:["概览","Overview"],
+  bookLayoutProof:["证明层级","Proof tiers"],
+  bookMetric:["节点大小","Node size"],
+  bookDirect:["证明使用数","Proof uses"],
+  bookDepth:["统计深度","Proof depth"],
+  bookDepthOne:["1 层 · 只计直接","1 step · direct only"],
+  bookDepthN:["最多 {depth} 层","Up to {depth} steps"],
+  bookDepthHelp:["按最多 {depth} 层内使用该节点的不同证明结果计算。多条路径通向同一结果只计一次。","Counts distinct proof results that use the node within {depth} downstream steps. Multiple paths to a result count once."],
+  bookReachStat:["{depth} 层内使用：{count}。","Proof uses within {depth} steps: {count}."],
+  bookTotal:["总连接数","Total connections"],
+  bookDirectHelp:["面积随直接使用该节点的不同证明结果增大；不计辅助关系。","Area grows with the number of distinct proof results that use the node directly. Auxiliary relationships are excluded."],
+  bookTotalHelp:["面积随连接该节点的不同关系增大；计入前置、后续和辅助关系。","Area grows with distinct relationships incident to the node, including prerequisites, uses and auxiliary relationships."],
+  bookSummary:["显示 {shown}/{nodes} 个节点、{visible}/{links} 条关系；全组有 {proof} 条证明边。","Showing {shown}/{nodes} nodes and {visible}/{links} relationships; the full group has {proof} proof edges."],
+  bookRank:["排行榜","Ranked nodes"],
+  bookMatch:["搜索结果","Search results"],
+  bookSearch:["搜索标题、ID 或分组","Search titles, IDs or groups"],
+  bookSearchNone:["没有匹配的节点。","No matching nodes."],
+  bookRankScope:["排名统计整个范围，不随折叠或筛选改变。","Ranks use the full scope and do not change when groups are collapsed or filtered."],
+  bookNodeScore:["{rank}  ·  {score}  ·  {name}","{rank}  ·  {score}  ·  {name}"],
+  bookNodeStats:["直接使用：{direct}；总连接：{total}。","Direct proof uses: {direct}; total connections: {total}."],
+  bookScopeFail:["无法打开整组关系图：","Could not open the whole-group graph: "],
   openPaper:["打开当前论文关系图谱","Open current paper graph"],
   openNote:["打开当前笔记关系图谱","Open current note graph"],
   openNeighborhood:["打开笔记邻域图","Open note neighborhood"],
   openNoteFirst:["请先打开一篇 Markdown 笔记。","Open a Markdown note first."],
   openCross:["打开跨论文关系图谱","Open cross-paper graph"],
   openCrossFail:["无法打开跨论文关系图谱：","Could not open the cross-paper graph: "],
-  ribbon:["打开论文关系图谱","Open paper graph"],
+  ribbon:["关系图","Graph"],
+  graphFileMenu:["关系图…","Graph…"],
+  graphLauncherNeedNote:["先打开一篇 Markdown 笔记，再选择关系图。","Open a Markdown note to choose a graph."],
+  graphLauncherMissingFile:["这篇笔记已移动或关闭，请从当前文件重新打开关系图。","This note has moved or is no longer available. Open its graph again from the file."],
+  graphLauncherNode:["节点关系图 · {title}","Node graph · {title}"],
+  graphLauncherCursor:["当前节点关系图","Current node graph"],
+  graphLauncherNoNode:["此处没有可确认的唯一标注节点。请将光标移到节点标题下再试。","No unique annotated node could be confirmed here. Put the cursor under the node heading and try again."],
+  graphLauncherNote:["笔记关系图","Note graph"],
+  graphLauncherNeighborhood:["笔记邻域","Note neighbourhood"],
+  graphLauncherPaper:["论文关系图","Paper graph"],
+  graphLauncherCross:["跨论文关系图","Cross-paper graph"],
+  graphLauncherBook:["整组关系图…","Whole-group graph…"],
   nodeEntry:["查看定理关系 · {id}","View node graph · {id}"],
   nodeOpenFail:["无法打开依赖图：","Could not open the node graph: "],
   noIndexedNodes:["尚未索引到有效节点。","No valid nodes have been indexed yet."],
@@ -467,7 +555,7 @@ function updateIndexMetadata(previous,changes) {
         replacements.push(next);
     }
   }
-  if(!replacements.length)return {...previous};
+  if(!replacements.length)return previous;
   const nodes=new Map(previous.nodes);
   for(const next of replacements)nodes.set(next.id,next);
   return {...previous,nodes};
@@ -499,14 +587,152 @@ function subgraph(index,root,limit=Infinity,maxNodes=Infinity,relations="proof")
   }
   return {depths,edges,capped,cyclic:ready.length!==depths.size};
 }
-const SVG="http://www.w3.org/2000/svg";
-let diagramId=0;
-function svg(parent,tag,attrs={},value) {
-  const el=parent.ownerDocument.createElementNS(SVG,tag);
-  for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,String(v));
-  if (value!==undefined) el.textContent=value;
-  parent.appendChild(el);
+// Canvas owns the painted scene; HTML owns readable labels and interaction.
+// Use a viewport-size backing store, one invalidation frame, and no idle loop.
+function createGraphCanvas(parent,readViewport,draw){
+  const canvas=parent.createEl("canvas",{cls:"mg-render-canvas"});
+  canvas.setAttribute("aria-hidden","true");
+  canvas.width=canvas.height=1;
+  const win=canvas.ownerDocument.defaultView,doc=canvas.ownerDocument;
+  const context=canvas.getContext?.("2d");
+  let frame=null,disposed=false,colors=null;
+  function palette(){
+    if(colors)return colors;
+    const css=win.getComputedStyle(parent),color=(key,fallback)=>css.getPropertyValue(key).trim()||fallback;
+    return colors={
+      muted:color("--text-muted","#697381"),normal:color("--text-normal","#29303a"),
+      accent:color("--interactive-accent","#7053bf"),textAccent:color("--text-accent","#7053bf"),
+      paper:color("--background-primary","#fff")
+    };
+  }
+  function flush(){
+    frame=null;
+    if(disposed||!context)return;
+    const v=readViewport();
+    if(!v||v.width<1||v.height<1){if(canvas.width!==1||canvas.height!==1)canvas.width=canvas.height=1;return;}
+    // Bound both max dimension and area (4M RGBA pixels ~16 MiB per visible surface).
+    const dpr=Math.min(win.devicePixelRatio||1,2,4096/v.width,4096/v.height,Math.sqrt(4000000/(v.width*v.height)));
+    const w=Math.max(1,Math.floor(v.width*dpr)),h=Math.max(1,Math.floor(v.height*dpr));
+    if(canvas.width!==w)canvas.width=w;
+    if(canvas.height!==h)canvas.height=h;
+    context.setTransform(1,0,0,1,0,0);
+    context.clearRect(0,0,w,h);
+    const dx=w/v.width,dy=h/v.height;
+    context.setTransform(dx*v.scale,0,0,dy*v.scale,dx*v.x,dy*v.y);
+    draw(context,palette(),{left:-v.x/v.scale,top:-v.y/v.scale,right:(v.width-v.x)/v.scale,bottom:(v.height-v.y)/v.scale});
+  }
+  function invalidate(){
+    if(disposed||!context||frame!==null)return;
+    if(win?.requestAnimationFrame)frame=win.requestAnimationFrame(flush);else flush();
+  }
+  function themeChanged(){colors=null;invalidate();}
+  const theme=win?.MutationObserver&&context?new win.MutationObserver(themeChanged):null;
+  if(theme){for(const target of [doc.body,doc.documentElement])if(target)theme.observe(target,{attributes:true,attributeFilter:["class","style"]});}
+  win?.addEventListener?.("resize",themeChanged);
+  return {canvas,invalidate,dispose(){
+    if(disposed)return;
+    disposed=true;if(frame!==null)win?.cancelAnimationFrame?.(frame);frame=null;
+    theme?.disconnect();win?.removeEventListener?.("resize",themeChanged);
+    canvas.width=canvas.height=1;
+  }};
+}
+function graphAttrs(el,attrs){
+  for(const [name,value] of Object.entries(attrs))el.setAttribute(name,String(value));
   return el;
+}
+function graphArrow(ctx,x,y,nx,ny,size=7){
+  ctx.moveTo(x,y);
+  ctx.lineTo(x-nx*size-ny*size*.48,y-ny*size+nx*size*.48);
+  ctx.lineTo(x-nx*size+ny*size*.48,y-ny*size-nx*size*.48);
+  ctx.closePath();
+}
+function visibleSegment(x1,y1,x2,y2,v,pad=10){
+  const left=v.left-pad,right=v.right+pad,top=v.top-pad,bottom=v.bottom+pad;
+  if(Math.max(x1,x2)<left||Math.min(x1,x2)>right||Math.max(y1,y2)<top||Math.min(y1,y2)>bottom)return false;
+  // Clip the segment, not just its endpoints: keep genuine viewport crossings.
+  if((x1>=left&&x1<=right&&y1>=top&&y1<=bottom)||(x2>=left&&x2<=right&&y2>=top&&y2<=bottom))return true;
+  const dx=x2-x1,dy=y2-y1;
+  let a=0,b=1;
+  if(dx){
+    const t=(left-x1)/dx,u=(right-x1)/dx;
+    a=Math.max(a,Math.min(t,u));b=Math.min(b,Math.max(t,u));
+  }
+  if(dy){
+    const t=(top-y1)/dy,u=(bottom-y1)/dy;
+    a=Math.max(a,Math.min(t,u));b=Math.min(b,Math.max(t,u));
+  }
+  return a<=b;
+}
+// Membership changes only on filters/visibility changes, never on pan/zoom frames.
+function visibleOverviewScene(positions,lines,nodeVisible,edgeVisible){
+  const nodes=[],edges=[];
+  for(const pair of positions)if(nodeVisible(pair[0]))nodes.push(pair);
+  for(const rec of lines)if(edgeVisible(rec.e))edges.push(rec);
+  return {nodes,edges};
+}
+const OVERVIEW_DASH={wiki:[2,5],aux:[4,4],solid:[]};
+function overviewStyleBatches(edges,ink){
+  const byStyle=new Map(),base=[],raised=[];
+  for(const [ordinal,rec] of edges.entries()){
+    const {e}=rec;
+    const active=ink.activeEdges.has(rec),dragEdge=ink.dragInk?.edges.has(rec),bundle=ink.bundleHot(rec);
+    let color=e.bridge?"accent":"muted",opacity=e.bridge ? .95 : e.aux ? .44 : .63;
+    let width=rec.width??(e.bridge?2.1:1.3);
+    if(ink.dragInk){opacity=dragEdge?1:.11;if(dragEdge){color="accent";width=2.8;}}
+    else if(bundle){color="accent";opacity=1;}
+    else if(active){color=e.bridge?"accent":ink.hoverLocalInk?"normal":"textAccent";opacity=1;width=e.bridge?2.7:2.2;}
+    else if(ink.selected)opacity=e.bridge ? .16 : .14;
+    else if(ink.soft){opacity=e.bridge ? .55 : e.aux ? .21 : .32;width*=.85;}
+    const dash=e.kind==="wiki"?"wiki":e.aux?"aux":"solid",top=!!(dragEdge||bundle||active);
+    const key=color+"|"+opacity+"|"+width+"|"+dash+"|"+top;
+    let batch=byStyle.get(key);
+    if(!batch){
+      batch={color,opacity,width,dash:OVERVIEW_DASH[dash],top,items:[],visible:[],first:-1};
+      byStyle.set(key,batch);(top?raised:base).push(batch);
+    }
+    batch.items.push({rec,ordinal});
+  }
+  return base.concat(raised);
+}
+function paintOverview(ctx,colors,viewport,scene){
+  ctx.save();
+  const ordered=scene.orderedBatches??(scene.orderedBatches=[]);
+  ordered.length=0;
+  for(const batch of scene.batches){
+    const visible=batch.visible;visible.length=0;batch.first=-1;
+    for(const {rec,ordinal} of batch.items){
+      const {x1,y1,x2,y2}=rec;
+      if(!visibleSegment(x1,y1,x2,y2,viewport))continue;
+      if(batch.first<0)batch.first=ordinal;
+      visible.push(rec);
+    }
+    if(visible.length)ordered.push(batch);
+  }
+  // Match the original back-to-front order even if the first record in a batch moves offscreen.
+  // This sorts a handful of already styled batches, not edges or nodes.
+  ordered.sort((a,b)=>Number(a.top)-Number(b.top)||a.first-b.first);
+  for(const batch of ordered){
+    ctx.beginPath();
+    for(const {x1,y1,x2,y2} of batch.visible){ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
+    ctx.globalAlpha=batch.opacity;ctx.strokeStyle=ctx.fillStyle=colors[batch.color];ctx.lineWidth=batch.width;
+    ctx.setLineDash(batch.dash);ctx.stroke();
+    ctx.beginPath();
+    for(const {e,x2,y2,nx,ny} of batch.visible)if(hasRelationArrow(e.kind))graphArrow(ctx,x2,y2,nx,ny);
+    ctx.fill();batch.visible.length=0;
+  }
+  ordered.length=0;
+  ctx.setLineDash(OVERVIEW_DASH.solid);
+  for(const [id,p] of scene.nodes){
+    if(!visibleSegment(p.x,p.y,p.x,p.y,viewport,p.r+4))continue;
+    const drag=scene.dragInk,mark=drag?.id===id,near=drag?.neighbors.has(id),hot=scene.selected===id;
+    const active=mark||scene.pinned===id,match=scene.keyword?.matches.has(id);
+    const alpha=drag?mark||near?1:.36:scene.selected&&!scene.nearNodes.has(id)&&scene.pinned!==id ? .14 : 1;
+    ctx.globalAlpha=alpha*(scene.keyword&&!match&&!active&&!hot ? .58 : 1);
+    ctx.fillStyle=scene.inks.get(id);ctx.strokeStyle=active?colors.accent:hot?colors.normal:match?colors.accent:colors.paper;
+    ctx.lineWidth=mark?3.8:scene.pinned===id?3.3:hot||match?3:2.5;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
 }
 function button(parent,label,fn) {
   const b=parent.createEl("button",{text:label});
@@ -610,15 +836,17 @@ function nodeLegend(el,filters,settings,types){
     }
     showAll.disabled=hidden===0;
   }
-  sync();
+  sync();return sync;
 }
 const RELATION_LANES={root:"laneRoot",before:"laneBefore",after:"laneAfter",related:"laneRelated"};
 function hasRelationArrow(kind){return kind!=="related"&&kind!=="note";}
-function relationLegend(parent,cross=false,settings,overview=false){
+// The index stores result-to-prerequisite. Proof arrows are rendered in the reverse direction.
+function relationDrawEndpoints(source,target,aux){return aux?[source,target]:[target,source];}
+function relationLegend(parent,cross=false,settings){
   const tr=graphTranslator(settings);
   const key=parent.createDiv({cls:"mg-relation-legend"});
   key.setAttribute("aria-label",tr("lineLegend"));
-  for(const [cls,caption] of [["proof",tr(overview?"lineOverviewProof":"lineSolid",{label:relationshipLabel('proof',settings)})],["aux",tr("lineAux")],...(cross?[["bridge",tr("lineCross")]]:[])]){
+  for(const [cls,caption] of [["proof",tr("lineVisualProof",{label:relationshipLabel('proof',settings)})],["aux",tr("lineAux")],...(cross?[["bridge",tr("lineCross")]]:[])]){
     const item=key.createSpan();
     item.createSpan({cls:"mg-relation-swatch "+cls});
     item.createSpan({text:caption});
@@ -672,77 +900,225 @@ function localGeometry(graph,available,settings){
   }
   return {narrow,w,h,width,height,positions,captions,root};
 }
+const diagramPainters=new WeakMap();
 function selectDiagram(holder,id){
-  for(const node of holder.querySelectorAll('[data-node-id]')){
+  for(const node of holder.querySelectorAll("[data-node-id]")){
     const active=node.getAttribute("data-node-id")===id;
     node.classList.toggle("is-selected",active);
     node.setAttribute("aria-pressed",String(active));
   }
-  for(const edge of holder.querySelectorAll(".mg-edge")){
-    const active=edge.getAttribute("data-from")===id||edge.getAttribute("data-to")===id;
-    edge.classList.toggle("is-near",active);
-    const marker=edge.getAttribute(active?"data-marker-active":"data-marker");
-    if(marker)edge.setAttribute("marker-end",marker);
-  }
+  const painter=diagramPainters.get(holder);
+  if(painter){painter.selected=id;painter.invalidate();}
 }
-function renderDiagram(container,index,graph,selected,onSelect,onFocus) {
+function disposeDiagram(holder){
+  const painter=diagramPainters.get(holder);
+  if(painter){painter.dispose();diagramPainters.delete(holder);}
+}
+function graphCompositionKey(ev){
+  return !!ev?.isComposing||ev?.keyCode===229||!!ev?.target?.hasAttribute?.("data-graph-composing");
+}
+function normalizeGraphKeywords(value){
+  return String(value??"").normalize("NFKC").toLowerCase();
+}
+function graphKeywordEntries(nodes){
+  return new Map(nodes.map(node=>{
+    const tags=node.tags||[],indexed=tags.map(t=>String(t).startsWith("#")?t:"#"+t);
+    return [node.id,normalizeGraphKeywords([node.title,node.label,node.heading,node.id,node.code,...indexed].filter(Boolean).join("\n"))];
+  }));
+}
+function graphKeywordMatches(index,value){
+  const words=normalizeGraphKeywords(value).trim().split(/\s+/).filter(Boolean);
+  if(!words.length)return null;
+  const matched=new Set();
+  for(const [id,wordsInNode] of index)if(words.every(word=>wordsInNode.includes(word)))matched.add(id);
+  return matched;
+}
+function graphKeywordMembership(allMatches,baseVisible,neighbors,context,isFolded=()=>false){
+  if(!allMatches)return null;
+  const matches=new Set(),visible=new Set();
+  let hidden=0,folded=0;
+  for(const id of allMatches){
+    if(baseVisible(id)){matches.add(id);visible.add(id);}
+    else{hidden++;if(isFolded(id))folded++;}
+  }
+  // Expand only from the matching seeds, not from added neighbours.
+  if(context)for(const id of matches)for(const other of neighbors(id))if(baseVisible(other))visible.add(other);
+  return {matches,visible,hidden,folded};
+}
+function graphKeywordControl(parent,tr,settings,apply,compact=false){
+  const root=parent.createDiv({cls:"mg-keyword-tools"+(compact?" mg-keyword-compact":"")});
+  const details=root.createEl("details",{cls:"mg-keyword-details"});details.open=!!settings.value.trim();
+  const summary=details.createEl("summary",{text:tr("keywordFilter")});
+  const fields=details.createDiv({cls:"mg-keyword-fields"});
+  const label=fields.createEl("label",{cls:"mg-keyword-entry"});
+  label.createSpan({text:tr("keywordEntryLabel")});
+  const field=label.createEl("input");field.type="search";field.placeholder=tr("keywordPlaceholder");field.value=settings.value;
+  const option=fields.createEl("label",{cls:"mg-keyword-context"});
+  const check=option.createEl("input");check.type="checkbox";check.checked=settings.context;
+  option.createSpan({text:tr("keywordContext")});
+  const clear=button(root,tr("keywordClear"),()=>{reset();(details.open?field:summary).focus?.({preventScroll:true});});
+  clear.hidden=!field.value;
+  const status=root.createEl("span",{cls:"mg-keyword-status"});
+  status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.setAttribute("aria-atomic","true");
+  status.hidden=true;
+  let timer=null,closed=false,composing=false;
+  function cancel(){if(timer!==null)clearTimeout(timer);timer=null;}
+  function flush(){
+    cancel();if(closed||composing)return;
+    clear.hidden=!field.value;
+    if(settings.value===field.value&&settings.context===check.checked)return;
+    settings.value=field.value;settings.context=check.checked;apply();
+  }
+  function queue(){
+    cancel();clear.hidden=!field.value;
+    if(!field.value.trim()){flush();return;}
+    timer=setTimeout(flush,95);
+  }
+  function reset(){composing=false;field.removeAttribute("data-graph-composing");field.value="";flush();}
+  field.addEventListener("compositionstart",()=>{composing=true;field.setAttribute("data-graph-composing","");cancel();});
+  field.addEventListener("compositionend",()=>{composing=false;field.removeAttribute("data-graph-composing");queue();});
+  field.addEventListener("input",ev=>{if(!composing&&!graphCompositionKey(ev))queue();});
+  field.addEventListener("keydown",ev=>{
+    if(composing||graphCompositionKey(ev))return;
+    if(ev.key==="Enter"){ev.preventDefault();flush();}
+    else if(ev.key==="Escape"&&field.value){ev.preventDefault();ev.stopPropagation();reset();}
+  });
+  check.addEventListener("change",flush);
+  return {reset,setResult(result){
+    status.hidden=!result;if(!result){status.textContent="";return;}
+    const direct=result.matches.size,near=result.visible.size-direct;
+    const text=direct?tr("keywordResults",{direct,near}):result.hidden?tr("keywordNoneVisible"):tr("keywordNoMatch");
+    const hidden=result.hidden?" "+tr("keywordHidden",{count:result.hidden}):"";
+    const folded=result.folded?" "+tr("keywordFolded",{count:result.folded}):"";
+    const message=text+hidden+folded;
+    if(status.textContent!==message)status.textContent=message;
+  },dispose(){closed=true;cancel();field.removeAttribute("data-graph-composing");}};
+}
+function organicLocalGeometry(graph,available,settings){
+  const base=localGeometry(graph,available,settings);
+  const nodes=[...graph.depths.keys()].map(id=>({id}));
+  if(!nodes.length)return base;
+  const links=graph.edges.map(([source,target,kind])=>({source,target,kind,aux:!!kind&&kind!=="proof"}));
+  const projection=overviewLayoutProjection("focus",nodes,links,directCounts(nodes,links));
+  const raw=organicBookLayout(projection,{centerId:base.root,radius:()=>18});
+  const {h,root}=base,w=base.narrow?Math.min(base.w,Math.max(125,Math.round(available*.54))):base.w;
+  const hub=raw.get(root)||raw.values().next().value,sx=(w+22)*Math.SQRT2/60,sy=(h+18)*Math.SQRT2/60;
+  const pts=[...raw].map(([id,p])=>[id,{x:(p.x-hub.x)*sx,y:(p.y-hub.y)*sy}]);
+  const width=Math.max(available,2*Math.ceil(Math.max(0,...pts.map(([,p])=>Math.abs(p.x))))+w+48);
+  const height=2*Math.ceil(Math.max(0,...pts.map(([,p])=>Math.abs(p.y))))+h+48;
+  const positions=new Map(pts.map(([id,p])=>[id,{x:p.x+(width-w)/2,y:p.y+(height-h)/2}]));
+  // Keep the HTML cards at normal reading size rather than squeezing them on phones.
+  return {narrow:false,w,h,width,height,positions,captions:[],root};
+}
+function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview") {
   const settings=index.settings,tr=graphTranslator(settings);
   const available=Math.round(container.clientWidth||container.getBoundingClientRect().width||600);
-  const {narrow,w,h,width,height,positions,captions,root}=localGeometry(graph,available,settings);
+  const organic=layoutMode==="overview";
+  const {narrow,w,h,width,height,positions,captions,root}=(organic?organicLocalGeometry:localGeometry)(graph,available,settings);
   const holder=container.createDiv({cls:"mg-graph"+(narrow?" mg-graph-vertical":"")});
-  const pic=svg(holder,"svg",{width,height,...(narrow?{viewBox:"0 0 "+width+" "+height}:{}),"aria-label":tr("diagramAria",{label:relationshipLabel('proof',settings)}),"role":"group"});
-  const markerId="mg-arrow-"+(++diagramId),defs=svg(pic,"defs");
-  const markerFor=(id,cls)=>{
-    const marker=svg(defs,"marker",{id,markerWidth:9,markerHeight:9,refX:8,refY:4,orient:"auto",markerUnits:"userSpaceOnUse"});
-    svg(marker,"path",{d:"M 0 0 L 8 4 L 0 8 z",class:cls});
-    return "url(#"+id+")";
-  };
-  const arrow=markerFor(markerId,"mg-arrow"),activeArrow=markerFor(markerId+"-active","mg-arrow active");
-  for(const {x,y,text} of captions)svg(pic,"text",{x,y,"text-anchor":"middle",class:"mg-lane-label"},text);
-  for (const [a,b,kind] of graph.edges) {
-    const p=positions.get(a), q=positions.get(b), y=p.y+h/2, yy=q.y+h/2;
-    let path;
-    if(a===b) {
-      path=`M ${p.x+w} ${y+6} C ${p.x+w+24} ${y+30}, ${p.x+w+24} ${y-30}, ${p.x+w+3} ${y-6}`;
-    } else if(narrow||q.x===p.x) {
-      const dir=yy>y?1:-1, x=dir>0?p.x+w:p.x, rail=x+dir*(13+Math.min(12,Math.abs(yy-y)/30));
-      path=`M ${x} ${y} C ${rail} ${y}, ${rail} ${y}, ${rail} ${y+dir*12} L ${rail} ${yy-dir*12} C ${rail} ${yy}, ${rail} ${yy}, ${x+dir*3} ${yy}`;
-    } else if(q.x>p.x) {
-      const x=p.x+w,target=q.x-3,c=(x+target)/2;
-      path=`M ${x} ${y} C ${c} ${y}, ${c} ${yy}, ${target} ${yy}`;
-    } else {
-      const x=p.x,target=q.x+w+3,c=(x+target)/2;
-      path=`M ${x} ${y} C ${c} ${y}, ${c} ${yy}, ${target} ${yy}`;
+  holder.setAttribute("data-graph-layout",layoutMode);
+  const stage=graphAttrs(holder.createDiv({cls:"mg-local-stage"}),{role:"group","aria-label":tr("diagramAria",{label:relationshipLabel("proof",settings)})});
+  stage.style.width=narrow?"100%":width+"px";
+  stage.style.aspectRatio=width+" / "+height;
+  const layer=stage.createDiv({cls:"mg-graph-layer"});
+  const curves=graph.edges.map(([source,target,relation])=>{
+    const kind=relation==="proof"?undefined:relation;
+    const [a,b]=relationDrawEndpoints(source,target,!!kind);
+    const p=positions.get(a),q=positions.get(b),y=p.y+h/2,yy=q.y+h/2;
+    let start,curves,end,previous;
+    if(a===b){
+      const x=p.x+w;
+      start=[x,y+6];curves=[[x+24,y+30,x+24,y-30,x+3,y-6]];previous=[x+24,y-30];end=[x+3,y-6];
+    }else if(organic){
+      const dx=q.x-p.x,dy=yy-y,d=Math.hypot(dx,dy)||1,nx=dx/d,ny=dy/d;
+      const rim=Math.min(w/2/Math.max(.0001,Math.abs(nx)),h/2/Math.max(.0001,Math.abs(ny)));
+      start=[p.x+w/2+nx*rim,y+ny*rim];
+      end=[q.x+w/2-nx*(rim+3),yy-ny*(rim+3)];curves=[end];previous=start;
+    }else if(narrow||q.x===p.x){
+      const dir=yy>y?1:-1,x=dir>0?p.x+w:p.x,rail=x+dir*(13+Math.min(12,Math.abs(yy-y)/30));
+      start=[x,y];curves=[[rail,y,rail,y,rail,y+dir*12],[rail,yy-dir*12],[rail,yy,rail,yy,x+dir*3,yy]];
+      previous=[rail,yy];end=[x+dir*3,yy];
+    }else{
+      const dir=q.x>p.x?1:-1,x=dir>0?p.x+w:p.x,target=dir>0?q.x-3:q.x+w+3,c=(x+target)/2;
+      start=[x,y];curves=[[c,y,c,yy,target,yy]];previous=[c,yy];end=[target,yy];
     }
-    const marker=hasRelationArrow(kind)?arrow:"none", highlighted=hasRelationArrow(kind)?activeArrow:"none";
-    const edge=svg(pic,"path",{d:path,class:kind?"mg-edge mg-edge-aux":"mg-edge","data-from":a,"data-to":b,
-      "data-marker":marker,"data-marker-active":highlighted,"marker-end":marker});
-    svg(edge,"title",{},relationshipLabel(kind||"proof",settings));
+    const length=Math.hypot(end[0]-previous[0],end[1]-previous[1])||1;
+    return {a,b,kind,start,curves,end,nx:(end[0]-previous[0])/length,ny:(end[1]-previous[1])/length};
+  });
+  const painter={selected,dispose:null,invalidate:null,curves};
+  const cards=new Map();
+  const canvas=createGraphCanvas(stage,()=>{
+    const scale=(stage.clientWidth||width)/width;
+    layer.style.transform="scale("+scale+")";
+    const x=holder.scrollLeft,y=holder.scrollTop;
+    const vw=Math.min(stage.clientWidth,holder.clientWidth),vh=Math.min(stage.clientHeight,holder.clientHeight);
+    Object.assign(canvas.canvas.style,{width:vw+"px",height:vh+"px",transform:"translate("+x+"px,"+y+"px)"});
+    return {width:vw,height:vh,x:-x,y:-y,scale};
+  },(ctx,colors)=>{
+    ctx.save();
+    for(const active of [false,true])for(const entry of painter.curves){
+      const {a,b,kind,start,curves,end,nx,ny}=entry;
+      if((a===painter.selected||b===painter.selected)!==active)continue;
+      ctx.strokeStyle=ctx.fillStyle=active?colors.accent:kind?colors.textAccent:colors.muted;
+      ctx.lineWidth=active?2.15:1.6;ctx.globalAlpha=kind&&!active ? .78 : 1;
+      ctx.setLineDash(kind?[5,4]:[]);ctx.beginPath();ctx.moveTo(...start);
+      for(const values of curves)if(values.length===2)ctx.lineTo(...values);else ctx.bezierCurveTo(...values);
+      ctx.stroke();
+      if(hasRelationArrow(kind)){ctx.beginPath();graphArrow(ctx,end[0],end[1],nx,ny,8);ctx.fill();}
+    }
+    ctx.restore();
+  });
+  for(const {x,y,text} of captions){
+    const label=layer.createSpan({cls:"mg-lane-label",text});
+    Object.assign(label.style,{left:x+"px",top:y+"px"});
   }
-  for (const [id,p] of positions) {
-    const node=index.nodes.get(id), title=node?.title||id,missing=!node,active=id===selected;
+  for(const [id,p] of positions){
+    const node=index.nodes.get(id),title=node?.title||id,missing=!node,active=id===selected;
     const type=nodeKind(node,settings),info=nodeKindInfo(type,settings);
-    const g=svg(pic,"g",{class:"mg-node mg-kind-"+type+(id===root?" mg-root":"")+(active?" is-selected":"")+(missing?" is-missing":""),role:"button",tabindex:"0","data-node-id":id,"aria-label":title,"aria-pressed":active});
-    g.style.setProperty?.("--mg-kind",info.color);
-    svg(g,"title",{},title+" · "+info.label);
-    svg(g,"rect",{x:p.x,y:p.y,width:w,height:h,rx:8});
-    svg(g,"circle",{cx:p.x+14,cy:p.y+15,r:4.8,class:"mg-kind-dot"});
-    svg(g,"text",{x:p.x+25,y:p.y+19},shortGraphText(title,Math.max(8,Math.floor((w-32)/10.6))));
-    svg(g,"text",{x:p.x+12,y:p.y+37,class:"mg-id"},shortGraphText(missing?id+tr("missingSuffix"):id,Math.max(14,Math.floor((w-24)/6.4))));
+    const card=graphAttrs(layer.createDiv({cls:"mg-node mg-kind-"+type+(id===root?" mg-root":"")+(active?" is-selected":"")+(missing?" is-missing":"")}),
+      {role:"button",tabindex:0,"data-node-id":id,"aria-label":title,"aria-pressed":active,title:title+" · "+info.label});
+    cards.set(id,card);
+    Object.assign(card.style,{left:p.x+"px",top:p.y+"px",width:w+"px",height:h+"px"});
+    card.style.setProperty("--mg-kind",info.color);
+    card.createSpan({cls:"mg-kind-dot","text":""});
+    card.createSpan({cls:"mg-card-title",text:shortGraphText(title,Math.max(8,Math.floor((w-32)/10.6)))});
+    card.createSpan({cls:"mg-id",text:shortGraphText(missing?id+tr("missingSuffix"):id,Math.max(14,Math.floor((w-24)/6.4)))});
     let pointerType="";
-    g.addEventListener("pointerdown",e=>{pointerType=e.pointerType;});
-    g.addEventListener("click",e=>onSelect(id,e));
-    g.addEventListener("dblclick",e=>{
+    card.addEventListener("pointerdown",e=>{pointerType=e.pointerType;});
+    card.addEventListener("click",e=>onSelect(id,e));
+    card.addEventListener("dblclick",e=>{
       if(pointerType==="touch"||e.button!==0)return;
       e.preventDefault();onFocus(id,true);
     });
-    g.addEventListener("keydown",e=>{
+    card.addEventListener("keydown",e=>{
       if(e.key==="Enter"||e.key===" "){e.preventDefault();if(e.shiftKey)onFocus(id,false);else onSelect(id);}
     });
   }
+  const Resize=holder.ownerDocument.defaultView?.ResizeObserver;
+  const observer=Resize?new Resize(canvas.invalidate):null;
+  observer?.observe(holder);observer?.observe(stage);
+  holder.addEventListener("scroll",canvas.invalidate,{passive:true});
+  painter.invalidate=canvas.invalidate;
+  painter.filter=result=>{
+    painter.curves=result?curves.filter(e=>result.visible.has(e.a)&&result.visible.has(e.b)):curves;
+    for(const [id,card] of cards){
+      const shown=!result||result.visible.has(id);
+      if(card.hidden===shown)card.hidden=!shown;
+      if(result&&shown)card.setAttribute("data-graph-keyword-role",result.matches.has(id)?"match":"neighbor");
+      else card.removeAttribute("data-graph-keyword-role");
+    }
+    canvas.invalidate();
+  };
+  painter.dispose=()=>{
+    observer?.disconnect();holder.removeEventListener("scroll",canvas.invalidate);canvas.dispose();
+  };
+  diagramPainters.set(holder,painter);
   selectDiagram(holder,selected);
-  if(!narrow&&holder.clientWidth&&positions.has(root))
-    holder.scrollLeft=Math.max(0,positions.get(root).x+(w-holder.clientWidth)/2);
+  if(!narrow&&holder.clientWidth&&positions.has(root)){
+    const p=positions.get(root);
+    holder.scrollLeft=Math.max(0,p.x+(w-holder.clientWidth)/2);
+    if(organic)holder.scrollTop=Math.max(0,p.y+(h-holder.clientHeight)/2);
+  }
   return holder;
 }
 function proofSection(text,heading){
@@ -765,6 +1141,56 @@ function proofSection(text,heading){
   return rows.slice(target.line+1,end).join("\n")
     .replace(/^ {0,3}(?:`{3,}|~{3,})math-(?:dependency|overview)[ \t]*\n[\s\S]*?^ {0,3}(?:`{3,}|~{3,})[ \t]*(?:\n|$)/gm,"")
     .trim();
+}
+async function openOverviewSource(app,n,tr,isCurrent){
+  if(!isCurrent())return;
+  if(n.neighborhoodSource||!n.heading){
+    await app.workspace.openLinkText(n.path+(n.subpath||""),n.path,true);
+    return;
+  }
+  let heading=n.heading;
+  const file=app.vault.getAbstractFileByPath(n.path);
+  if(file?.extension!=="md"||file.path!==n.path)throw Error(tr("readerFileGone"));
+  const key=graphLauncherHeadingKey(heading),cache=app.metadataCache?.getFileCache?.(file);
+  const nativeMatches=Array.isArray(cache?.headings)?
+    cache.headings.filter(h=>typeof h.heading==="string"&&graphLauncherHeadingKey(h.heading)===key).length:0;
+  const ambiguous=async()=>{
+    if(!isCurrent())return;
+    await app.workspace.openLinkText(n.path,n.path,true);
+    if(isCurrent())new Notice(tr("readerAnchorAmbiguous"));
+  };
+  if(nativeMatches>1){await ambiguous();return;}
+  const rich=graphHeadingDisplay(heading)!==heading||graphHeadingHasMath(heading);
+  // A plain heading with a unique cached match can use the native link immediately.
+  // Otherwise verify the heading in the already selected file, only after the explicit click.
+  if(nativeMatches!==1||rich){
+    const mtime=file.stat?.mtime,text=await app.vault.cachedRead(file);
+    if(!isCurrent())return;
+    if(file.path!==n.path||file.stat?.mtime!==mtime)throw Error(tr("readerFileGone"));
+    const headings=graphAuthorOutline(text).headings.filter(h=>graphLauncherHeadingKey(h.name)===key);
+    if(headings.length>1){await ambiguous();return;}
+    if(headings.length!==1)throw Error(tr("readerHeadingGone")+heading);
+    if(rich){
+      const match=graphAuthorTarget(text,n.path,n);
+      heading=match&&graphAuthorAnchor(app,file,match);
+      if(!heading)throw Error(tr("readerHeadingGone")+n.heading);
+    }
+  }
+  if(!isCurrent())return;
+  const current=app.vault.getAbstractFileByPath(n.path);
+  if(current!==file||current.path!==n.path||current.extension!=="md")throw Error(tr("readerFileGone"));
+  await app.workspace.openLinkText(n.path+"#"+heading,n.path,true);
+}
+function graphSourceCard(node){
+  return node&&{id:node.id,title:node.title,heading:node.heading,path:node.path,remark:node.remark};
+}
+async function resolveGraphSource(getIndex,id,isCurrent,withDetail=false){
+  if(!isCurrent())return null;
+  const index=await getIndex(isCurrent);
+  if(!index||!isCurrent())return null;
+  const node=index.nodes.get(id);
+  return {node:graphSourceCard(node),duplicate:index.duplicates.has(id),
+    ...(withDetail&&node?{tags:node.tags,usedBy:[...(index.usedBy.get(id)||[])]}:{})};
 }
 class SourceReader{
   constructor(app,parent,settings){
@@ -793,47 +1219,54 @@ class SourceReader{
     this.header.createEl("strong",{text:this.tr("readerTitle")});
     this.body.createEl("p",{text:this.tr("readerHint")});
   }
-  async show(n){
-    if(this.disposed)return;
-    const gen=this.cancel();
-    if(gen!==this.rev)return;
+  async show(n,resolve=null,isCurrent=()=>true,onResolved=null){
+    if(this.disposed||!isCurrent())return;
+    const gen=this.cancel(),alive=()=>!this.disposed&&gen===this.rev&&isCurrent();
+    const titleFor=node=>node?.title||node?.label||node?.heading||this.tr("readerTitle");
     this.header.empty();this.body.empty();this.body.scrollTop=0;
-    const title=n?.title||n?.label||n?.heading||this.tr("readerTitle");
-    this.header.createEl("strong",{text:title===n?.heading?graphHeadingDisplay(title):title});
+    const header=this.header.createEl("strong",{text:titleFor(n)});
     if(n?.neighborhoodSource){
       const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
       actions.createSpan({text:n.path+n.subpath});
       button(actions,this.tr("readerOpen"),async()=>{
-        try{await this.app.workspace.openLinkText(n.path+n.subpath,n.path,true);}
-        catch(e){if(gen===this.rev)new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
+        try{await openOverviewSource(this.app,n,this.tr,alive);}
+        catch(e){if(alive())new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
       });
       this.body.createEl("p",{text:this.tr("neighborhoodNativeSource")});
       return;
     }
-    if(!n?.path||!n.heading){this.body.createEl("p",{text:this.tr("readerHeadingMissing")});return;}
-    const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
-    if(n.remark)this.header.createEl("p",{text:this.tr("remarkPrefix")+n.remark});
-    button(actions,this.tr("readerOpen"),async()=>{
-      try{
-        let heading=n.heading;
-        if(graphHeadingDisplay(heading)!==heading||graphHeadingHasMath(heading)){
-          const file=this.app.vault.getAbstractFileByPath(n.path);
-          if(file?.extension!=="md")throw Error(this.tr("readerFileGone"));
-          const mtime=file.stat?.mtime,text=await this.app.vault.cachedRead(file);
-          if(gen!==this.rev)return;
-          const match=file.path===n.path&&file.stat?.mtime===mtime&&graphAuthorTarget(text,n.path,n);
-          heading=match&&graphAuthorAnchor(this.app,file,match);
-          if(!heading)throw Error(this.tr("readerHeadingGone")+n.heading);
-        }
-        if(gen===this.rev)await this.app.workspace.openLinkText(n.path+"#"+heading,n.path,true);
-      }catch(e){if(gen===this.rev)new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
-    });
     const pending=this.body.createEl("p",{text:this.tr("readerLoading")});
+    const id=n?.id;
     try{
-      const file=this.app.vault.getAbstractFileByPath(n.path);
+      if(resolve&&id){
+        const current=await resolve(id,alive);
+        if(!alive())return;
+        onResolved?.(current);
+        if(!current?.node){
+          pending.textContent=this.tr(current?.duplicate?"nodeDuplicate":"nodeUnresolved");return;
+        }
+        n=current.node;
+      }
+      const title=titleFor(n);
+      header.textContent=title===n?.heading?graphHeadingDisplay(title):title;
+      if(!n?.path||!n.heading){pending.textContent=this.tr("readerHeadingMissing");return;}
+      const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
+      if(n.remark)this.header.createEl("p",{text:this.tr("remarkPrefix")+n.remark});
+      let navigation=0;
+      button(actions,this.tr("readerOpen"),async()=>{
+        const seq=++navigation,valid=()=>alive()&&seq===navigation;
+        try{
+          const current=resolve&&id?await resolve(id,valid):{node:n};
+          if(!valid())return;
+          if(!current?.node)throw Error(this.tr(current?.duplicate?"nodeDuplicate":"nodeUnresolved"));
+          await openOverviewSource(this.app,current.node,this.tr,valid);
+        }catch(e){if(valid())new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
+      });
+      const path=n.path,file=this.app.vault.getAbstractFileByPath(path);
       if(!file||!file.path?.endsWith(".md"))throw Error(this.tr("readerFileGone"));
       const text=await this.app.vault.cachedRead(file);
-      if(gen!==this.rev)return;
+      if(!alive())return;
+      if(file.path!==path)throw Error(this.tr("readerFileGone"));
       const body=proofSection(text,n.heading);
       if(body===null)throw Error(this.tr("readerHeadingGone")+n.heading);
       pending.remove();
@@ -842,18 +1275,85 @@ class SourceReader{
       if(!MarkdownRenderer){renderEl.createEl("pre",{text:body});return;}
       const comp=new MarkdownRenderChild(renderEl);
       this.child=comp;comp.load();
-      if(gen!==this.rev)return;
-      await MarkdownRenderer.render(this.app,body,renderEl,n.path,comp);
+      if(!alive())return;
+      await MarkdownRenderer.render(this.app,body,renderEl,path,comp);
     }catch(e){
-      if(gen!==this.rev)return;
+      if(!alive())return;
       this.releaseChild();
-      if(gen!==this.rev)return;
+      if(!alive())return;
       this.body.empty();
-      this.body.createEl("p",{text:this.tr("readerFail")+(e?.message??String(e)),cls:"mg-warning"});
+      this.body.createEl("p",{text:this.tr("readerFail")+(e?.message??String(e)) ,cls:"mg-warning"});
     }
   }
   scrollTo(){this.panel.scrollIntoView?.({block:"nearest",behavior:"smooth"});}
 }
+class BasesProofReader {
+  constructor(app,parent,settings,sourceLabels,connections,onBundle,isCurrent,resolve){
+    this.app=app;this.tr=graphTranslator(settings);this.sourceLabels=sourceLabels;this.connections=connections;this.resolve=resolve;
+    this.onBundle=onBundle;this.isCurrent=isCurrent;this.rev=0;this.disposed=false;
+    this.panel=parent.createEl("section",{cls:"mg-source-reader mg-bases-proof-panel"});
+    this.panel.setAttribute("role","region");
+    this.panel.setAttribute("aria-label",this.tr("basesProofPanel"));
+    this.header=this.panel.createDiv({cls:"mg-reader-head"});
+    this.body=this.panel.createDiv({cls:"mg-reader-body"});
+    this.clear();
+  }
+  reset(title){
+    this.rev++;
+    this.header.empty();this.body.empty();this.body.scrollTop=0;
+    this.header.createEl("strong",{text:title});
+  }
+  clear(){this.reset(this.tr("basesProofPanel"));this.body.createEl("p",{text:this.tr("basesProofHint")});}
+  async show(node){
+    if(!node){this.clear();return;}
+    this.reset(this.tr("basesGroupSummary",{name:node.label,nodes:node.memberCount,inner:node.innerCount}));
+    const edges=this.connections.get(node.id)||[];
+    if(!edges.length){this.body.createEl("p",{text:this.tr("basesNoCross")});return;}
+    const list=this.body.createEl("ul",{cls:"mg-bases-bundles"});
+    for(const edge of edges)button(list.createEl("li"),this.description(edge),()=>this.onBundle(edge));
+  }
+  description(edge){return this.tr("basesBundle",{from:edge.from,to:edge.to,count:edge.pairs.length});}
+  showBundle(edge,showGroup,page=0){
+    if(this.disposed||!this.isCurrent())return;
+    this.reset(this.description(edge));
+    const controls=this.body.createDiv({cls:"mg-controls"});
+    button(controls,this.tr("basesShowGroup",{name:edge.from}),()=>showGroup(edge.target));
+    this.body.createEl("p",{text:this.tr("basesProofDirection"),cls:"mg-overview-status"});
+    const perPage=20,start=page*perPage,end=Math.min(start+perPage,edge.pairs.length),rev=this.rev;
+    const list=this.body.createEl("ol",{cls:"mg-bases-pairs"});
+    list.setAttribute("start",String(start+1));
+    for(let i=start;i<end;i++){
+      const [from,to]=edge.pairs[i];
+      const row=list.createEl("li");
+      const entry=row.createDiv({cls:"mg-bases-pair"});
+      this.sourceButton(entry,from,rev);
+      entry.createSpan({text:"→"});
+      this.sourceButton(entry,to,rev);
+    }
+    if(edge.pairs.length<=perPage)return;
+    const pageBar=this.body.createDiv({cls:"mg-controls mg-bases-pages"});
+    button(pageBar,this.tr("basesPrevious"),()=>this.showBundle(edge,showGroup,page-1)).disabled=page===0;
+    pageBar.createSpan({text:this.tr("basesProofRange",{start:start+1,end,count:edge.pairs.length})});
+    button(pageBar,this.tr("basesNext"),()=>this.showBundle(edge,showGroup,page+1)).disabled=end>=edge.pairs.length;
+  }
+  sourceButton(parent,id,rev){
+    const title=this.sourceLabels.get(id)||id;
+    const b=button(parent,title,async()=>{
+      const valid=()=>!this.disposed&&this.rev===rev&&this.isCurrent();
+      try{
+        const current=await this.resolve(id,valid);
+        if(!valid())return;
+        if(!current?.node)throw Error(this.tr(current?.duplicate?"nodeDuplicate":"nodeUnresolved"));
+        await openOverviewSource(this.app,current.node,this.tr,valid);
+      }catch(e){if(valid())new Notice(this.tr("readerOpenFail")+(e?.message??String(e)));}
+    });
+    b.setAttribute("data-proof-source-id",id);
+    b.setAttribute("title",this.tr("basesSourceTip",{name:title}));
+  }
+  scrollTo(){this.panel.scrollIntoView?.({block:"nearest",behavior:"smooth"});}
+  dispose(){this.disposed=true;this.rev++;}
+}
+
 function readerSplit(parent){
   const shell=parent.createDiv({cls:"mg-reader-shell"});
   const split=shell.createDiv({cls:"mg-reader-split"});
@@ -862,18 +1362,50 @@ function readerSplit(parent){
 }
 
 const MAX_FOCUS_HISTORY=50;
+function focusProjection(index,root,mode,limit){
+  if(!index)return null;
+  const graph=connections(index,root,mode,limit,31),ids=new Set(graph.depths.keys());
+  for(const id of index.nodes.get(root)?.deps||[])ids.add(id);
+  const nodes=new Map();
+  for(const id of ids){const node=index.nodes.get(id);if(node)nodes.set(id,node);}
+  return {nodes,graph,settings:index.settings,errors:index.errors};
+}
 class NodeGraphSurface {
-  constructor(app,index,root,contentEl,onExit=null,exitLabel) {
-    this.app=app;this.index=index;this.root=root;this.contentEl=contentEl;
+  constructor(app,getIndex,root,contentEl,onExit=null,exitLabel,settings=null,layout="overview") {
+    this.app=app;this.getIndex=getIndex;this.root=root;this.contentEl=contentEl;this.settings=settings;
     this.selected=root;this.limit=Infinity;this.mode="before";this.previous=[];
     this.onExit=onExit;this.exitLabel=exitLabel;this.reader=null;this.holder=null;
+    this.closed=false;this.revision=0;this.index=null;
+    this.layoutMode=layout==="proof"?"proof":"overview";this.diagramCameras=new Map();this.diagramKey=null;
+    this.diagramQueries=new Map();this.keywordControl=null;
   }
-  draw(restore=null) {
-    this.clickOrigin=null;this.holder=null;
+  rememberDiagram(){
+    if(!this.diagramKey||!this.holder)return;
+    this.diagramCameras.delete(this.diagramKey);
+    this.diagramCameras.set(this.diagramKey,{left:this.holder.scrollLeft,top:this.holder.scrollTop});
+    if(this.diagramCameras.size>48)this.diagramCameras.delete(this.diagramCameras.keys().next().value);
+  }
+  isCurrent(rev){return !this.closed&&this.revision===rev;}
+  async draw(restore=null) {
+    if(this.closed)return;
+    const rev=++this.revision,alive=()=>this.isCurrent(rev),root=this.root,mode=this.mode,limit=this.limit;
+    this.clickOrigin=null;this.keywordControl?.dispose();this.keywordControl=null;this.rememberDiagram();
+    disposeDiagram(this.holder);this.holder=null;this.diagramKey=null;
     const content=this.contentEl;
-    this.reader?.dispose();
-    content.empty();
-    const settings=this.index.settings,tr=graphTranslator(settings),root=this.index.nodes.get(this.root);
+    this.reader?.dispose();this.reader=null;this.index=null;content.empty();
+    content.createEl("p",{text:graphText(this.settings,"readerLoading"),cls:"mg-overview-status"});
+    if(this.onExit||this.previous.length)button(content,this.previous.length?graphText(this.settings,"backFocus"):this.exitLabel||graphText(this.settings,"backOverview"),()=>this.back());
+    try{
+      const local=focusProjection(await this.getIndex(alive),root,mode,limit);
+      if(!alive()||!local)return;
+      this.index=local;this.settings=local.settings;content.empty();this.mount(local,restore,alive);
+    }catch(e){
+      if(!alive())return;
+      content.empty();content.createEl("p",{text:graphText(this.settings,"readerFail")+(e?.message??String(e)),cls:"mg-warning"});
+    }
+  }
+  mount(local,restore,alive){
+    const content=this.contentEl,settings=local.settings,tr=graphTranslator(settings),root=local.nodes.get(this.root);
     content.createEl("h2",{text:tr("focusHeader",{title:root?.title||this.root})});
     const controls=content.createDiv({cls:"mg-controls"});
     for(const [mode,label] of [["before",tr("before")],["after",tr("after")],["related",tr("relatedTab")],["all",tr("all")]]){
@@ -886,7 +1418,7 @@ class NodeGraphSurface {
     }
     if(this.previous.length||this.onExit)
       button(controls,this.previous.length?tr("backFocus"):this.exitLabel||tr("backOverview"),()=>this.back());
-    const g=connections(this.index,this.root,this.mode,this.limit,31);
+    const g=local.graph;
     nodeLegend(content,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
     relationLegend(content,false,settings);
     const relationNames=[...new Set(g.edges.map(e=>e[2]||"proof"))].map(kind=>relationshipLabel(kind,settings));
@@ -901,20 +1433,20 @@ class NodeGraphSurface {
     const readingButton=button(controls,tr("readText"),()=>this.reader.scrollTo());
     readingButton.addClass("mg-scroll-to-reader");
     const show=(readTop=0)=>{
-      detail.empty();
-      const n=this.index.nodes.get(this.selected);
-      detail.createEl("strong",{text:n?.title||this.selected});
-      if(!n) {
-        detail.createEl("p",{text:this.index.duplicates.has(this.selected)?tr("nodeDuplicate"):tr("nodeUnresolved"),cls:"mg-warning"});
-        this.reader.clear();return;
-      }
-      if(n.tags.length) detail.createEl("p",{text:tr("tagsPrefix")+n.tags.join(" · ")});
-      const back=this.index.usedBy.get(n.id);
-      if(back?.size) detail.createEl("p",{text:tr("usedByPrefix")+[...back].join(tr("sepList"))});
-      const actions=detail.createDiv({cls:"mg-controls"});
-      if(n.id!==this.root) button(actions,tr("focusNode"),()=>this.focusNode(n.id));
-      const reader=this.reader;
-      void reader.show(n).then(()=>{if(this.reader===reader&&this.selected===n.id&&readTop)reader.body.scrollTop=readTop;});
+      const id=this.selected,reader=this.reader,n=local.nodes.get(id)||{id,title:id};
+      const current=()=>alive()&&this.reader===reader&&this.selected===id;
+      detail.empty();detail.createEl("strong",{text:n.title||id});
+      const selectedRev=reader.rev+1;
+      void reader.show(n,(key,valid)=>resolveGraphSource(this.getIndex,key,valid,true),current,result=>{
+        if(!result?.node){
+          detail.createEl("p",{text:tr(result?.duplicate?"nodeDuplicate":"nodeUnresolved"),cls:"mg-warning"});return;
+        }
+        const {node,tags,usedBy}=result;
+        detail.empty();detail.createEl("strong",{text:node.title||id});
+        if(tags?.length)detail.createEl("p",{text:tr("tagsPrefix")+tags.join(" · ")});
+        if(usedBy?.length)detail.createEl("p",{text:tr("usedByPrefix")+usedBy.join(tr("sepList"))});
+        if(id!==this.root)button(detail.createDiv({cls:"mg-controls"}),tr("focusNode"),()=>this.focusNode(id));
+      }).then(()=>{if(current()&&reader.rev===selectedRev&&readTop)reader.body.scrollTop=readTop;});
     };
     const canvas=graphCol.createDiv();
     const select=(id,event)=>{
@@ -925,7 +1457,35 @@ class NodeGraphSurface {
       if(this.holder)selectDiagram(this.holder,id);
     };
     if(g.depths.size<=150 && g.edges.length<=400) {
-      this.holder=renderDiagram(canvas,this.index,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble));
+      const key=JSON.stringify([this.root,this.mode,String(this.limit)]);
+      const keywordSettings=this.diagramQueries.get(key)||{value:"",context:true};
+      this.diagramQueries.delete(key);this.diagramQueries.set(key,keywordSettings);
+      if(this.diagramQueries.size>32)this.diagramQueries.delete(this.diagramQueries.keys().next().value);
+      const keywordIndex=graphKeywordEntries([...g.depths.keys()].map(id=>local.nodes.get(id)||{id}));
+      const adjacent=new Map([...g.depths.keys()].map(id=>[id,new Set()]));
+      for(const [a,b] of g.edges){adjacent.get(a).add(b);adjacent.get(b).add(a);}
+      let result=null;
+      const setResult=()=>{
+        if(!alive())return;
+        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
+        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
+      };
+      const mountDiagram=()=>{
+        this.rememberDiagram();disposeDiagram(this.holder);canvas.empty();
+        this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode);
+        const prior=this.diagramCameras.get(this.diagramKey);
+        if(prior){this.holder.scrollLeft=prior.left;this.holder.scrollTop=prior.top;}
+        if(result)diagramPainters.get(this.holder)?.filter(result);
+      };
+      layoutSelect(controls,tr,this.layoutMode,value=>{
+        if(alive()&&value!==this.layoutMode&&(value==="overview"||value==="proof")){
+          this.layoutMode=value;mountDiagram();
+        }
+        return this.layoutMode;
+      },"mg-focus-layout");
+      this.keywordControl=graphKeywordControl(controls,tr,keywordSettings,setResult,true);
+      mountDiagram();setResult();
     } else {
       canvas.createEl("p",{text:tr("tooDense")});
       const ids=[...g.depths.keys()], list=canvas.createDiv(), nav=canvas.createDiv({cls:"mg-controls"});
@@ -974,9 +1534,9 @@ class NodeGraphSurface {
     }
   }
   focusNode(id,fromDouble=false){
-    if(id===this.root||!this.index.nodes.has(id))return;
+    if(this.closed||id===this.root||!this.index?.nodes.has(id))return;
     const prior=fromDouble&&this.clickOrigin?.id===id?this.clickOrigin:null;
-    const prev={root:this.root,limit:this.limit,mode:this.mode,selected:prior?.selected??this.selected,
+    const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?.selected??this.selected,
       left:this.holder?.scrollLeft??0,top:this.holder?.scrollTop??0,hostTop:this.contentEl.scrollTop,
       readTop:prior?.readTop??this.reader?.body.scrollTop??0};
     this.previous.push(prev);
@@ -986,15 +1546,15 @@ class NodeGraphSurface {
   back(){
     const p=this.previous.pop();
     if(!p){this.onExit?.();return;}
-    this.root=p.root;this.limit=p.limit;this.mode=p.mode;this.selected=p.selected;this.draw(p);
+    this.root=p.root;this.limit=p.limit;this.mode=p.mode;this.layoutMode=p.layout;this.selected=p.selected;this.draw(p);
   }
-  dispose(){this.reader?.dispose();this.reader=null;this.contentEl.empty();this.previous.length=0;}
+  dispose(){this.closed=true;this.revision++;this.index=null;this.keywordControl?.dispose();this.keywordControl=null;this.diagramQueries.clear();disposeDiagram(this.holder);this.holder=null;this.reader?.dispose();this.reader=null;this.contentEl.empty();this.previous.length=0;this.diagramCameras.clear();this.diagramKey=null;}
 }
 class GraphModal extends Modal {
-  constructor(app,index,root){super(app);this.index=index;this.root=root;}
+  constructor(app,getIndex,root,settings){super(app);this.getIndex=getIndex;this.root=root;this.settings=settings;}
   onOpen(){
     this.modalEl.addClass("mg-modal");
-    this.surface=new NodeGraphSurface(this.app,this.index,this.root,this.contentEl);this.surface.draw();
+    this.surface=new NodeGraphSurface(this.app,this.getIndex,this.root,this.contentEl,null,null,this.settings);void this.surface.draw();
   }
   onClose(){this.surface?.dispose();this.surface=null;}
 }
@@ -1032,8 +1592,13 @@ function asOverviewNode(n,settings){
   const type=nodeKind(n,settings), compatible=h&&!n.kind&&recognizesMathHeadings(settings);
   const compact=compatible?(settings?.nodeKinds?.[type]?.label||graphText(settings,kind[h[1]]))+" "+h[2]:n.title;
   return {id:n.id,paper:n.paper,kind:type,section:h?.[3]||overviewChapter(n),code:h?.[2]||n.id,label:compact,
-    title:n.title,path:n.path,heading:n.heading,remark:n.remark,
+    title:n.title,path:n.path,heading:n.heading,remark:n.remark,tags:n.tags,
     target:n.path+(n.heading?"#"+n.heading:"")};
+}
+// An ordinary neighbor can have a wiki caption but no annotated title.
+function overviewFullTitle(n){
+  if(n.neighborhoodSource&&n.alias)return n.heading||n.subpath?.slice(1)||neighborhoodName(n.path);
+  return n.title||n.label;
 }
 function overviewAcrossPapers(index,paper,max=38,relations="all"){
   const candidates=(index.crossByPaper.get(paper)||[]).filter(e=>relations==="all"||!e.aux).sort((a,b)=>Number(a.aux)-Number(b.aux)||a.source.localeCompare(b.source)||a.target.localeCompare(b.target));
@@ -1067,21 +1632,274 @@ function overviewAcrossPapers(index,paper,max=38,relations="all"){
   }
   return {nodes,links,outside:[],papers,dropped,contextClipped};
 }
-function overviewFromIds(index,ids,reportOutside){
+function overviewFromIds(index,ids,reportOutside,maxEdges=Infinity,onLimit=null){
   const nodes=[...ids].map(id=>asOverviewNode(index.nodes.get(id),index.settings));
-  const links=[],outside=new Set();
+  const links=[],outside=new Set(),add=e=>{if(links.length>=maxEdges)onLimit?.();links.push(e);};
   for(const n of nodes){
     const item=index.nodes.get(n.id);
     for(const b of item.deps){
-      if(ids.has(b))links.push({source:n.id,target:b,aux:false});
+      if(ids.has(b))add({source:n.id,target:b,aux:false});
       else if(reportOutside)outside.add(b);
     }
     for(const b of item.related){
-      if(ids.has(b.id))links.push({source:n.id,target:b.id,aux:true,kind:b.kind});
+      if(ids.has(b.id))add({source:n.id,target:b.id,aux:true,kind:b.kind});
       else if(reportOutside)outside.add(b.id);
     }
   }
   return {nodes,links,outside:[...outside]};
+}
+const BOOK_LIMITS=Object.freeze({nodes:1800,edges:12000,groups:128});
+function bookScopeValid(selection){
+  const value=selection?.value;
+  if(typeof value!=="string"||!value||value.length>1024||/[\\\x00-\x1f]/.test(value))return false;
+  if(selection.kind==="tag")return value.startsWith("#")&&value.length>1&&!/\s/.test(value);
+  return selection.kind==="folder"&&value.split("/").every(p=>p&&p!=="."&&p!=="..");
+}
+function bookTagSet(app,path){
+  const file=app.vault.getAbstractFileByPath(path);
+  const meta=file&&app.metadataCache.getFileCache(file);
+  return new Set((meta&&typeof getAllTags==="function"?getAllTags(meta)||[]:[]).map(t=>t.toLowerCase()));
+}
+function bookProjection(index,selection,tagsAtPath){
+  const tr=graphTranslator(index.settings),ids=new Set(),pathMatches=new Map(),groupSizes=new Map();
+  if(!bookScopeValid(selection))throw Error(tr("bookEmpty"));
+  const folder=selection.value+"/",tag=selection.value.toLowerCase(),cap=()=>{throw Error(tr("bookCap",BOOK_LIMITS));};
+  for(const n of index.nodes.values()){
+    let matches=pathMatches.get(n.path);
+    if(matches===undefined){
+      matches=selection.kind==="folder"?n.path.startsWith(folder):tagsAtPath(n.path).has(tag);
+      pathMatches.set(n.path,matches);
+    }
+    if(!matches)continue;
+    ids.add(n.id);
+    const group=n.paper||"";
+    groupSizes.set(group,(groupSizes.get(group)||0)+1);
+    if(ids.size>BOOK_LIMITS.nodes||groupSizes.size>BOOK_LIMITS.groups)cap();
+  }
+  if(!ids.size)throw Error(tr("bookEmpty"));
+  const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true});
+  const groups=[...groupSizes].sort(([a],[b])=>a&&b?compare(a,b):a?-1:b?1:0)
+    .map(([key,size])=>({key,size,label:key||tr("bookUngrouped")}));
+  const order=new Map(groups.map((g,i)=>[g.key,i]));
+  const {nodes,links,outside}=overviewFromIds(index,ids,false,BOOK_LIMITS.edges,cap);
+  const edges=[],seen=new Set();
+  for(const e of links){
+    const kind=e.kind||"proof";
+    const [a,b]=kind==="related"||kind==="note"?[e.source,e.target].sort():[e.source,e.target];
+    const key=JSON.stringify([kind,a,b]);
+    if(seen.has(key))continue;
+    seen.add(key);edges.push(e);
+  }
+  const total=new Map(nodes.map(n=>[n.id,0])),direct=new Map(nodes.map(n=>[n.id,0]));
+  let proof=0;
+  for(const e of edges){
+    total.set(e.source,total.get(e.source)+1);
+    if(e.source!==e.target)total.set(e.target,total.get(e.target)+1);
+    if(!e.aux){proof++;if(e.source!==e.target)direct.set(e.target,direct.get(e.target)+1);}
+  }
+  for(const n of nodes){n.bookGroup=n.paper||"";n.group=order.get(n.bookGroup);}
+  return {nodes,links:edges,outside,bookGroups:groups,metrics:{direct,total},proof};
+}
+function bookProofReach(nodes,links,depth){
+  const consumers=new Map(nodes.map(n=>[n.id,[]]));
+  for(const e of links)if(!e.aux)consumers.get(e.target)?.push(e.source);
+  const scores=new Map();
+  for(const node of nodes){
+    const seen=new Set([node.id]),queue=[node.id];
+    let start=0;
+    for(let step=0;step<depth&&start<queue.length;step++){
+      const end=queue.length;
+      for(;start<end;start++)for(const id of consumers.get(queue[start])||[])if(!seen.has(id)){
+        seen.add(id);queue.push(id);
+      }
+    }
+    scores.set(node.id,seen.size-1);
+  }
+  return scores;
+}
+function bookRankRows(nodes,scores){
+  const sorted=nodes.map(n=>({node:n,score:scores.get(n.id)}))
+    .sort((a,b)=>b.score-a.score||overviewFullTitle(a.node).localeCompare(overviewFullTitle(b.node))||a.node.id.localeCompare(b.node.id));
+  let rank=1;
+  return sorted.map((row,i)=>{if(i&&row.score!==sorted[i-1].score)rank=i+1;return {...row,rank};});
+}
+function bookNodeRadius(score,max){
+  return Math.sqrt(8**2+(28**2-8**2)*score/Math.max(1,max));
+}
+function bookGraphLayout(nodes,links,scores){
+  const degree=new Map(nodes.map(n=>[n.id,0])),after=new Map(nodes.map(n=>[n.id,[]])),rank=new Map(nodes.map(n=>[n.id,0]));
+  for(const {source,target,aux} of links){
+    if(aux||source===target)continue;
+    degree.set(source,degree.get(source)+1);after.get(target).push(source);
+  }
+  const queue=nodes.filter(n=>!degree.get(n.id)).map(n=>n.id);
+  for(let i=0;i<queue.length;i++){
+    const id=queue[i];
+    for(const child of after.get(id)){
+      rank.set(child,Math.max(rank.get(child),rank.get(id)+1));
+      degree.set(child,degree.get(child)-1);
+      if(degree.get(child)===0)queue.push(child);
+    }
+  }
+  // If a scope contains a dependency cycle, keep unresolved nodes visible in the last row.
+  const last=Math.max(0,...rank.values())+1,rows=new Map(),positions=new Map();
+  for(const n of nodes){
+    const key=degree.get(n.id)?last:rank.get(n.id);
+    if(!rows.has(key))rows.set(key,[]);
+    rows.get(key).push(n);
+  }
+  const height=Math.max(0,...rows.keys())*66,max=Math.max(1,...scores.values());
+  for(const [level,row] of rows){
+    row.sort((a,b)=>a.group-b.group||a.id.localeCompare(b.id));
+    row.forEach((n,i)=>positions.set(n.id,{x:GRAPH_WIDTH/2+(i-(row.length-1)/2)*70+(level%2)*14,
+      y:GRAPH_HEIGHT/2-height/2+level*66,r:bookNodeRadius(scores.get(n.id),max)}));
+  }
+  return positions;
+}
+// Single-run chapter layout. Graph structure and proof scores never depend on positions.
+function organicBookLayout(g,{centerId=null,radius=null}={}){
+  if(!g.nodes.length)return new Map();
+  const groups=g.bookGroups.map((info,i)=>({...info,i,members:[],internal:[]}));
+  const lookup=new Map(g.nodes.map(n=>[n.id,n]));
+  for(const n of g.nodes)groups[n.group].members.push(n);
+  const n=groups.length, w=Array.from({length:n},()=>new Float64Array(n)), degree=new Map(g.nodes.map(n=>[n.id,0]));
+  const external=new Map(g.nodes.map(n=>[n.id,[]]));
+  for(const e of g.links){
+    const a=lookup.get(e.source),b=lookup.get(e.target),weight=e.aux ? .22 : 1;
+    degree.set(a.id,degree.get(a.id)+weight);degree.set(b.id,degree.get(b.id)+weight);
+    if(a.group===b.group){groups[a.group].internal.push(e);continue;}
+    w[a.group][b.group]+=weight;w[b.group][a.group]+=weight;
+    external.get(a.id).push([b.group,weight]);external.get(b.id).push([a.group,weight]);
+  }
+  const totals=w.map(row=>row.reduce((a,b)=>a+b,0));
+  const cells=[];
+  const span=Math.max(5,Math.ceil(Math.sqrt(n)/2)+1);
+  for(let r=-span;r<=span;r++)for(let q=-span;q<=span;q++){
+    const x=q+r/2,y=r*Math.sqrt(3)/2;
+    cells.push({q,r,x,y,d:x*x+y*y,angle:Math.atan2(y,x)});
+  }
+  cells.sort((a,b)=>a.d-b.d||a.angle-b.angle||a.r-b.r||a.q-b.q);cells.length=n;
+  const assignment=new Int16Array(n);assignment.fill(-1);
+  const used=new Set(),placed=[];
+  const D=(a,b)=>{const dx=cells[a].x-cells[b].x,dy=cells[a].y-cells[b].y;return dx*dx+dy*dy;};
+  for(let k=0;k<n;k++){
+    let group=-1, best=-Infinity;
+    for(let i=0;i<n;i++)if(assignment[i]<0){
+      let conn=0;for(const q of placed)conn+=w[i][q];
+      const s=conn*5+totals[i]+groups[i].members.length*.08;
+      if(s>best){best=s;group=i;}
+    }
+    let slot=-1, cost=Infinity;
+    for(let a=0;a<n;a++)if(!used.has(a)){
+      let s=.04*cells[a].d;
+      for(const j of placed)s+=w[group][j]*D(a,assignment[j]);
+      if(s<cost-1e-8){cost=s;slot=a;}
+    }
+    assignment[group]=slot;used.add(slot);placed.push(group);
+  }
+  const sweeps=n<=48?6:n<=72?3:1;
+  for(let sweep=0;sweep<sweeps;sweep++)for(let u=0;u<n;u++)for(let v=u+1;v<n;v++){
+    const a=assignment[u],b=assignment[v];let delta=0;
+    for(let j=0;j<n;j++)if(j!==u&&j!==v)delta+=(w[u][j]-w[v][j])*(D(b,assignment[j])-D(a,assignment[j]));
+    if(delta<-1e-6){assignment[u]=b;assignment[v]=a;}
+  }
+  const edgeRadius=groups.map(a=>(a.members.length<=96?39:44)*Math.sqrt(Math.max(a.members.length-1,1))+66), grid=2*Math.max(...edgeRadius)+12,
+      xy=groups.map(({i})=>{const c=cells[assignment[i]],phi=i*2.399963229728653;return {x:(c.x+.034*Math.cos(phi))*grid,y:(c.y+.034*Math.sin(phi))*grid,r:edgeRadius[i]};});
+  // Bounded coarse relaxation shrinks empty gutters without merging chapters.
+  for(let k=0;k<46;k++){
+    const fx=new Float64Array(n),fy=new Float64Array(n);
+    for(let a=0;a<n;a++){
+      fx[a]-=xy[a].x*.003;fy[a]-=xy[a].y*.003;
+      for(let b=a+1;b<n;b++){
+        const dx=xy[b].x-xy[a].x,dy=xy[b].y-xy[a].y,d=Math.hypot(dx,dy)||1;
+        const margin=xy[a].r+xy[b].r+46;
+        const f=d<margin?-.24*(margin-d):w[a][b]>0?Math.min(.024,Math.sqrt(w[a][b])*.006)*(d-margin):0;
+        fx[a]+=dx*f/d;fy[a]+=dy*f/d;fx[b]-=dx*f/d;fy[b]-=dy*f/d;
+      }
+    }
+    for(let a=0;a<n;a++){xy[a].x+=Math.max(-25,Math.min(25,fx[a]));xy[a].y+=Math.max(-25,Math.min(25,fy[a]));}
+  }
+  const result=new Map(), max=Math.max(...g.metrics.direct.values(),1),radii=g.metrics.direct;
+  let localBudget=90000;
+  for(const c of groups){
+    const nodes=c.members.slice().sort((a,b)=>Number(b.id===centerId)-Number(a.id===centerId)||
+      radii.get(b.id)-radii.get(a.id)||degree.get(b.id)-degree.get(a.id)||a.id.localeCompare(b.id));
+    const phi=c.i*2.399963229728653, cost=nodes.length*nodes.length;
+    // Huge/concentrated scopes use a wider, static spiral; no quadratic local relaxation.
+    const relax=nodes.length<=96&&cost<=localBudget;
+    if(relax)localBudget-=cost;
+    const spots=nodes.map((nd,i)=>{const scale=(relax?36:44)*Math.sqrt(i),angle=i*2.399963229728653+phi;return{x:scale*Math.cos(angle),y:scale*Math.sin(angle),r:radius?radius(nd.id):Math.sqrt(8**2+(28**2-8**2)*radii.get(nd.id)/max)}});
+    const posIdx=new Map(nodes.map((nd,i)=>[nd.id,i]));
+    const springs=c.internal.map(e=>[posIdx.get(e.source),posIdx.get(e.target),e.aux ? .31 : 1]);
+    const outer=nodes.map(nd=>external.get(nd.id).reduce(([sx,sy],[j,w])=>{const dx=xy[j].x-xy[c.i].x,dy=xy[j].y-xy[c.i].y,d=Math.hypot(dx,dy)||1;return[sx+w*dx/d,sy+w*dy/d];},[0,0]));
+    if(relax)for(let k=0;k<36;k++){
+      const fx=new Float64Array(nodes.length),fy=new Float64Array(nodes.length);
+      for(let a=0;a<nodes.length;a++){
+        const p=spots[a];
+        fx[a]+=-.008*p.x+Math.max(-3,Math.min(3,outer[a][0])); fy[a]+=-.008*p.y+Math.max(-3,Math.min(3,outer[a][1]));
+        for(let b=a+1;b<nodes.length;b++){
+          const q=spots[b],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1,margin=43+p.r+q.r;
+          if(d<margin){const f=-.074*(margin-d);fx[a]+=dx*f/d;fy[a]+=dy*f/d;fx[b]-=dx*f/d;fy[b]-=dy*f/d;}
+        }
+      }
+      for(const [a,b,weight] of springs){
+        const p=spots[a],q=spots[b],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1;
+        const f=.024*weight*(d-(58+p.r+q.r));fx[a]+=dx*f/d;fy[a]+=dy*f/d;fx[b]-=dx*f/d;fy[b]-=dy*f/d;
+      }
+      for(let a=0;a<nodes.length;a++){
+        const p=spots[a];if(nodes[a].id===centerId)continue;
+        p.x+=Math.max(-10,Math.min(10,fx[a]));p.y+=Math.max(-10,Math.min(10,fy[a]));
+        const cap=xy[c.i].r-p.r-9,d=Math.hypot(p.x,p.y);
+        if(d>cap){p.x*=cap/d;p.y*=cap/d;}
+      }
+    }
+    if(relax)for(let round=0;round<18;round++)for(let a=0;a<nodes.length;a++)for(let b=a+1;b<nodes.length;b++){
+      const p=spots[a],q=spots[b],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1,min=Math.max(p.r+q.r+8,60);
+      if(d<min){
+        const fixA=nodes[a].id===centerId,fixB=nodes[b].id===centerId;
+        const f=(min-d)*(fixA||fixB?1.02:.51)/d;
+        if(!fixA){p.x-=dx*f;p.y-=dy*f;}
+        if(!fixB){q.x+=dx*f;q.y+=dy*f;}
+      }
+    }
+    const {x,y}=xy[c.i];
+    for(const [i,p] of spots.entries())result.set(nodes[i].id,{x:p.x+x+GRAPH_WIDTH/2,y:p.y+y+GRAPH_HEIGHT/2,r:p.r});
+  }
+  return result;
+}
+
+// Adapt a view's existing projection, without adding nodes/links or rescaling its score.
+function overviewLayoutProjection(scope,nodes,links,counts){
+  const groupIndex=new Map(),bookGroups=[];
+  const groupKey=n=>scope==="bases"?n.id:scope==="cross"?(n.paper||""):
+    scope==="paper"?(n.section||""):"";
+  const grouped=nodes.map(n=>{
+    const key=groupKey(n);
+    if(!groupIndex.has(key)){groupIndex.set(key,bookGroups.length);bookGroups.push({key,size:0});}
+    const group=groupIndex.get(key);bookGroups[group].size++;
+    return {...n,group};
+  });
+  return {nodes:grouped,links,bookGroups,metrics:{direct:counts}};
+}
+function layoutSelect(parent,tr,mode,onChange,cls=""){
+  const wrap=parent.createEl("label",{cls:"mg-spacing-control mg-view-layout"+(cls?" "+cls:"")});
+  wrap.createSpan({text:tr("bookLayout")});
+  const select=wrap.createEl("select");
+  for(const [value,key] of [["overview","bookLayoutOverview"],["proof","bookLayoutProof"]]){
+    const option=select.createEl("option",{text:tr(key)});option.value=value;
+  }
+  select.value=mode;
+  select.addEventListener("change",()=>{const next=onChange(select.value);if(next)select.value=next;});
+  return select;
+}
+function bookScopeItems(app,file,metadata=undefined){
+  if(file?.extension!=="md")return [];
+  const items=[],parts=file.path.split("/");parts.pop();
+  while(parts.length){items.push({kind:"folder",value:parts.join("/")});parts.pop();}
+  const tags=metadata===undefined?bookTagSet(app,file.path):
+    new Set((metadata&&typeof getAllTags==="function"?getAllTags(metadata)||[]:[]).map(tag=>tag.toLowerCase()));
+  for(const tag of tags)items.push({kind:"tag",value:tag});
+  return items.filter(bookScopeValid);
 }
 function overviewFromIndex(index,paper){
   const ids=index.papers.get(paper);
@@ -1099,6 +1917,88 @@ function overviewFromNote(index,sourcePath){
   if(!ids.size)throw Error(graphText(index.settings,"noteMissing"));
   return overviewFromIds(index,ids,false);
 }
+const BASES_GRAPH_TYPE="math-dependency-groups";
+const BASES_LIMITS=Object.freeze({files:5000,groups:40,nodes:5000,bundles:180,checks:100000});
+function basesLimit(unit,settings){
+  const tr=graphTranslator(settings);
+  throw Error(tr("basesLimit",{limit:BASES_LIMITS[unit],unit:tr("basesUnit"+unit[0].toUpperCase()+unit.slice(1))}));
+}
+function basesScope(result,settings){
+  // Honor the native flat result limit as well as the native grouping.
+  const tr=graphTranslator(settings),flatPaths=new Set();
+  for(const entry of result?.data||[]){
+    const path=entry?.file?.path;
+    if(typeof path!=="string"||!path.endsWith(".md"))continue;
+    flatPaths.add(path);
+    if(flatPaths.size>BASES_LIMITS.files)basesLimit("files",settings);
+  }
+  if(!flatPaths.size)return {groups:[],byPath:new Map()};
+  const nativeGroups=result?.groupedData||[];
+  if(nativeGroups.length===1&&nativeGroups[0].key==null)throw Error(tr("basesConfigure"));
+  const groups=[],byPath=new Map();
+  for(const group of nativeGroups){
+    let i=-1;
+    for(const entry of group.entries||[]){
+      const path=entry?.file?.path;
+      if(!flatPaths.has(path))continue;
+      if(byPath.has(path)){
+        if(byPath.get(path)!==i)throw Error(tr("basesAmbiguous"));
+        continue;
+      }
+      if(i<0){
+        i=groups.length;
+        const key=group.key,name=key instanceof NullValue||key==null?tr("basesUngrouped"):key.toString();
+        groups.push(name);
+      }
+      byPath.set(path,i);
+    }
+  }
+  return {groups,byPath};
+}
+function basesProjection(index,scope,localNodes,settings=index.settings){
+  const owningGroup=new Map(),groupByOrdinal=new Map();
+  for(const [path,i] of scope.byPath)for(const parsed of localNodes(path)||[]){
+    const n=index.nodes.get(parsed.id);
+    if(!n||n.path!==path||owningGroup.has(n.id))continue; // removed, unresolved or duplicate ID
+    owningGroup.set(n.id,i);
+    if(owningGroup.size>BASES_LIMITS.nodes)basesLimit("nodes",settings);
+    let group=groupByOrdinal.get(i);
+    if(!group){
+      if(groupByOrdinal.size>=BASES_LIMITS.groups)basesLimit("groups",settings);
+      const name=scope.groups[i],id="@bases.group."+i;
+      group={id,code:id,kind:"unknown",label:name,title:name,memberCount:0,innerCount:0};
+      groupByOrdinal.set(i,group);
+    }
+    group.memberCount++;
+  }
+  const bundled=new Map();
+  let checks=0,crossCount=0;
+  for(const [result,rGroup] of owningGroup){
+    const resultGroup=groupByOrdinal.get(rGroup);
+    // The parser has already deduplicated each node's direct prerequisites.
+    for(const prerequisite of index.nodes.get(result).deps){
+      if(++checks>BASES_LIMITS.checks)basesLimit("checks",settings);
+      const pGroup=owningGroup.get(prerequisite);
+      if(pGroup===undefined||prerequisite===result)continue;
+      if(pGroup===rGroup){resultGroup.innerCount++;continue;}
+      const key=JSON.stringify([pGroup,rGroup]),prerequisiteGroup=groupByOrdinal.get(pGroup);
+      let edge=bundled.get(key);
+      if(!edge){
+        if(bundled.size>=BASES_LIMITS.bundles)basesLimit("bundles",settings);
+        // Existing renderer uses source=result, target=prerequisite; displayed arrow is target → source.
+        edge={source:resultGroup.id,target:prerequisiteGroup.id,kind:"proof",aux:false,
+          from:prerequisiteGroup.label,to:resultGroup.label,pairs:[],opposite:false};
+        bundled.set(key,edge);
+      }
+      edge.pairs.push([prerequisite,result]);
+      crossCount++;
+    }
+  }
+  for(const [key,edge] of bundled)edge.opposite=bundled.has(JSON.stringify(JSON.parse(key).reverse()));
+  const nodes=[...groupByOrdinal.entries()].sort((a,b)=>a[0]-b[0]).map(([,group])=>group);
+  return {nodes,links:[...bundled.values()],outside:[],crossCount,memberCount:owningGroup.size};
+}
+
 const NEIGHBORHOOD_CAP=30, NEIGHBORHOOD_EDGE_CAP=180;
 function neighborhoodName(path){return path.split("/").at(-1).replace(/\.md$/i,"");}
 function neighborhoodKey(target){return target.id||"@"+JSON.stringify([target.path,target.subpath||""]);}
@@ -1315,7 +2215,7 @@ function graphLayout(nodes,links,counts=directCounts(nodes,links)){
   return pos;
 }
 // Only the current drag warms the neighborhood; ordinary reading never runs a simulation.
-function createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint,win,isLive}){
+function createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint,win,isLive,onSettle,visiblePositions=()=>positions}){
   const pref=win?.matchMedia?.("(prefers-reduced-motion: reduce)");
   let state=null,frame=null;
   const enabled=()=>!!win?.requestAnimationFrame&&!!win?.cancelAnimationFrame&&!pref?.matches&&isLive();
@@ -1357,8 +2257,8 @@ function createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint,
     if(len<.5||s.spatial>=6||s.followers.size>=24)return;
     const span=Math.min(104,len),ux=dx/len,uy=dy/len;
     const startX=root.x-ux*span,startY=root.y-uy*span,near=[];
-    // Visit at most the 150 indexed positions, only when the pointer advances.
-    for(const [id,p] of positions){
+    // Visit this view's positions only when the pointer advances.
+    for(const [id,p] of visiblePositions()){
       if(id===s.id||s.followers.has(id)||s.spatialRejected.has(id)||!nodeVisible(id))continue;
       const px=p.x-startX,py=p.y-startY;
       const t=Math.max(0,Math.min(span,px*ux+py*uy));
@@ -1411,7 +2311,7 @@ function createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint,
     }
     if(changed.size)paint(changed);
     if(moving)schedule();
-    else if(released)state=null;
+    else if(released){state=null;onSettle?.();}
   }
   return {
     move(id,origin){
@@ -1421,15 +2321,108 @@ function createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint,
       schedule();
     },
     release(){
-      if(!state||(!state.followers.size&&!state.pending)||!enabled()){stop();return;}
+      if(!state||(!state.followers.size&&!state.pending)||!enabled()){stop();return false;}
       state.released=true;state.last=null;
       state.releaseStart=win.performance?.now?.()??null;
-      schedule();
+      schedule();return true;
     },
     stop
   };
 }
-function arrangeOverview(nodes,positions,spacing){
+// Use the stored result→premise proofs in reverse so prerequisites come first.
+// Cycles (including a cycle produced by grouping) share a rank, not a false order.
+function arrangeProofOverview(nodes,positions,spacing,links){
+  const size=nodes.length;
+  if(size<2||size>150||!links.length)return null;
+  const byId=new Map(nodes.map((n,i)=>[n.id,i]));
+  const before=Array.from({length:size},()=>new Set()),after=before.map(()=>new Set());
+  let hasProof=false;
+  for(const e of links){
+    if(e.aux||e.kind&&e.kind!=="proof")continue;
+    const a=byId.get(e.target),b=byId.get(e.source);
+    if(a===undefined||b===undefined||a===b)continue;
+    after[a].add(b);before[b].add(a);hasProof=true;
+  }
+  if(!hasProof)return null;
+
+  // Condense strongly connected components. The overview is bounded to 150 nodes.
+  const seen=Array(size).fill(-1),low=[],stack=[],live=new Set(),component=[];
+  let time=0,components=0;
+  function visit(v){
+    seen[v]=low[v]=time++;stack.push(v);live.add(v);
+    for(const w of after[v]){
+      if(seen[w]===-1){visit(w);low[v]=Math.min(low[v],low[w]);}
+      else if(live.has(w))low[v]=Math.min(low[v],seen[w]);
+    }
+    if(low[v]!==seen[v])return;
+    let w;
+    do{w=stack.pop();live.delete(w);component[w]=components;}while(w!==v);
+    components++;
+  }
+  for(let v=0;v<size;v++)if(seen[v]===-1)visit(v);
+  const arcs=Array.from({length:components},()=>new Set()),degree=Array(components).fill(0);
+  for(let v=0;v<size;v++)for(const w of after[v]){
+    const a=component[v],b=component[w];
+    if(a!==b&&!arcs[a].has(b)){arcs[a].add(b);degree[b]++;}
+  }
+  if(!degree.some(Boolean))return null;
+  const rank=degree.map(()=>0),ready=rank.map((_,i)=>i).filter(i=>degree[i]===0);
+  for(let i=0;i<ready.length;i++)for(const w of arcs[ready[i]]){
+    rank[w]=Math.max(rank[w],rank[ready[i]]+1);
+    if(--degree[w]===0)ready.push(w);
+  }
+  if(ready.length!==components)return null;
+  const nodeRank=nodes.map((_,i)=>rank[component[i]]),lanes=[];
+  for(let i=0;i<size;i++)(lanes[nodeRank[i]]??=[]).push(i);
+  const diameter=2*Math.max(...nodes.map(n=>positions.get(n.id).r));
+  const scale=spacing/100,stepX=diameter+Math.max(12,23*scale);
+  const columns=Math.max(1,1+Math.floor((GRAPH_WIDTH-36-diameter)/stepX));
+  const points=nodes.map(n=>positions.get(n.id));
+  const order=[],scores=[],update=lane=>lane.forEach((v,i)=>{order[v]=(i+.5)/lane.length;});
+  for(const lane of lanes){
+    const wrapped=lane.length>columns;
+    lane.sort((a,b)=>(wrapped?points[a].y-points[b].y:0)||points[a].x-points[b].x||a-b);
+    update(lane);
+  }
+  // Two downward/upward barycentric sweeps; stable ties follow the previous order.
+  for(let sweep=0;sweep<4;sweep++){
+    const down=sweep%2===0,edges=down?before:after;
+    for(let i=0;i<lanes.length;i++){
+      const r=down?i:lanes.length-1-i,lane=lanes[r];
+      for(const v of lane){
+        let sum=0,count=0;
+        for(const w of edges[v])if(nodeRank[w]!==r){sum+=order[w];count++;}
+        scores[v]=count?sum/count:order[v];
+      }
+      lane.sort((a,b)=>scores[a]-scores[b]||order[a]-order[b]);
+      update(lane);
+    }
+  }
+  const rows=lanes.map(lane=>Math.ceil(lane.length/columns));
+  const rowSteps=rows.reduce((a,b)=>a+b,0)-1,rankSteps=lanes.length-1;
+  // Trim whitespace first to fit typical chapters. For exceptional chains keep hit targets
+  // apart and let the existing pan/zoom handle overflow rather than compress the nodes.
+  const extraRow=Math.max(2,17*scale-10),extraRank=Math.max(4,18*scale-6);
+  const minimum=diameter+rowSteps*(diameter+10)+rankSteps*6;
+  const extra=rowSteps*extraRow+rankSteps*extraRank;
+  const fit=Math.max(0,Math.min(1,(GRAPH_HEIGHT-32-minimum)/Math.max(1,extra)));
+  const stepY=diameter+10+extraRow*fit,rankGap=6+extraRank*fit;
+  const height=minimum+extra*fit;
+  let y=(GRAPH_HEIGHT-height+diameter)/2;
+  const result=new Map();
+  // Wide ranks wrap as a whole; no row can overtake the next prerequisite rank.
+  for(const [r,lane] of lanes.entries()){
+    for(let i=0;i<lane.length;i+=columns){
+      const row=lane.slice(i,i+columns),left=(GRAPH_WIDTH-(row.length-1)*stepX)/2;
+      row.forEach((v,j)=>result.set(nodes[v].id,{x:left+j*stepX,y:y+(i/columns)*stepY}));
+    }
+    y+=rows[r]*stepY+rankGap;
+  }
+  return result;
+}
+function arrangeOverview(nodes,positions,spacing,links=[]){
+  const proof=arrangeProofOverview(nodes,positions,spacing,links);
+  if(proof)return proof;
   const result=new Map();
   if(!nodes.length)return result;
   const gap=Math.max(8,14*spacing/100),diameter=2*Math.max(...nodes.map(n=>positions.get(n.id).r));
@@ -1472,112 +2465,500 @@ function arrangeOverview(nodes,positions,spacing){
   }
   return result;
 }
-let paperSvgSerial=0;
+// Resolve duplicate truncations once. This affects SVG captions, not source titles or aliases.
+function overviewCaptionMap(nodes){
+  const original=new Map(),frequency=new Map(),used=new Set(),result=new Map(),ordinal=new Map();
+  for(const n of nodes){
+    const text=shortGraphText(n.label,14);
+    original.set(n.id,text);frequency.set(text,(frequency.get(text)||0)+1);used.add(text);
+  }
+  for(const n of nodes){
+    const text=original.get(n.id);
+    if(frequency.get(text)===1){result.set(n.id,text);continue;}
+    const base=shortGraphText(n.label,11);
+    let i=ordinal.get(base)||0,label;
+    do{label=base+"·"+(++i);}while(used.has(label));
+    ordinal.set(base,i);used.add(label);result.set(n.id,label);
+  }
+  return result;
+}
+// Pack only at rest. Four tested anchors; a forced label always gets the least-bad anchor.
+function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
+  const out=new Map(),ordered=[...cards].sort((a,b)=>b.priority-a.priority||b.count-a.count||a.id.localeCompare(b.id));
+  const cell=68, blockers=new Map(), labels=new Map();
+  const tiles=(b,visit)=>{
+    for(let y=Math.floor(b.top/cell);y<=Math.floor(b.bottom/cell);y++)
+      for(let x=Math.floor(b.left/cell);x<=Math.floor(b.right/cell);x++)visit(x+" "+y);
+  };
+  const occupy=(grid,b,item)=>tiles(b,key=>{let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(item);});
+  for(const q of cards){
+    const r=q.r+3;
+    occupy(blockers,{left:q.x-r,right:q.x+r,top:q.y-r,bottom:q.y+r},q);
+  }
+  let stamp=0;const marked=new Map();
+  const scan=(grid,b,visit)=>{
+    stamp++;
+    tiles(b,key=>{for(const item of grid.get(key)||[]){
+      if(marked.get(item)===stamp)continue;
+      marked.set(item,stamp);visit(item);
+    }});
+  };
+  const overlap=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
+  for(const p of ordered){
+    const gap=p.r+6, d=p.size, pad=2;
+    let best=null,score=Infinity;
+    for(const [x,y,anchor] of [[0,gap+d*.76,"middle"],[gap,d*.28,"start"],[-gap,d*.28,"end"],[0,-gap,"middle"]]){
+      const left=p.x+x-(anchor==="middle"?p.width/2:anchor==="end"?p.width:0);
+      const box={left:left-pad,right:left+p.width+pad,top:p.y+y-d-pad,bottom:p.y+y+d*.25+pad};
+      let cost=(Math.max(0,leftEdge-box.left)+Math.max(0,box.right-leftEdge-width)+
+        Math.max(0,topEdge-box.top)+Math.max(0,box.bottom-topEdge-height))*d;
+      scan(blockers,box,q=>{
+        if(q===p)return;
+        const dx=Math.max(box.left-q.x,0,q.x-box.right),dy=Math.max(box.top-q.y,0,q.y-box.bottom);
+        const r=q.r+3;
+        cost+=Math.max(0,r*r-dx*dx-dy*dy);
+      });
+      scan(labels,box,q=>{cost+=overlap(box,q);});
+      if(cost<score){score=cost;best={x,y,anchor,box};}
+      if(cost===0)break;
+    }
+    best.hidden=score>0&&!showAll&&!p.force;
+    if(!best.hidden)occupy(labels,best.box,best.box);
+    out.set(p.id,best);
+  }
+  return out;
+}
 async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   const request=src.trim().match(/^paper:\s*([A-Za-z][A-Za-z0-9._-]*)(?:\r?\nscope:\s*(cross))?$/);
   const paper=request?.[1];
   if(!paper)throw Error(graphText(startSettings,"overviewConfig"));
   return showGraphOverview(app,el,ctx,{paper,scope:request[2]==="cross"?"cross":"paper"},getIndex,startSettings);
 }
-async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
-  const {paper,scope,sourcePath}=request, note=scope==="note",cross=scope==="cross",hood=scope==="neighborhood";
-  const data=await getIndex(), settings=data.settings??startSettings,tr=graphTranslator(settings);
-  if(ctx.isCurrent&&!ctx.isCurrent())return;
-  const {nodes,links,outside,papers,dropped,capped,centerId}=hood?neighborhoodProjection(app,data,request):note?overviewFromNote(data,sourcePath):
-    cross?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
-  const byId=hood?new Map(nodes.map(n=>[n.id,n])):null;
-  const recenterable=id=>hood&&id!==centerId&&byId.has(id);
-  const counts=directCounts(nodes,links);
-  const rawLayout=graphLayout(nodes,links,counts);
-  const featured=[];
-  for(const {id} of [...nodes].sort((a,b)=>counts.get(b.id)-counts.get(a.id)||a.id.localeCompare(b.id))){
-    const p=rawLayout.get(id);
-    if(featured.every(key=>{const q=rawLayout.get(key);return Math.hypot(p.x-q.x,p.y-q.y)>135;}))featured.push(id);
-    if(featured.length>=4)break;
+function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
+  const chapters=filters.createEl("details",{cls:"mg-book-chapters"});
+  chapters.createEl("summary",{text:tr("bookChapters")});
+  const tools=chapters.createDiv({cls:"mg-controls"});
+  const expand=button(tools,tr("bookExpand"),()=>handlers.setGroups(null,false));
+  const collapse=button(tools,tr("bookCollapse"),()=>handlers.setGroups(null,true));
+  const chapterList=chapters.createDiv({cls:"mg-book-chapter-list"}),chapterButtons=new Map();
+  for(const group of groups){
+    const b=button(chapterList,tr("bookChapLine",{name:group.label,count:group.size}),
+      ()=>handlers.setGroups(group.key,!collapsed.has(group.key)));
+    b.setAttribute("data-book-chapter",group.key);chapterButtons.set(group.key,b);
   }
+  function syncChapters(){
+    for(const [key,b] of chapterButtons)b.setAttribute("aria-pressed",String(!collapsed.has(key)));
+    expand.disabled=!collapsed.size;collapse.disabled=collapsed.size===groups.length;
+  }
+  const panel=aside.createEl("details",{cls:"mg-book-ranking"});panel.open=true;
+  panel.createEl("summary",{text:tr("bookRank")});
+  const body=panel.createDiv({cls:"mg-book-rank-body"});
+  const sizeRow=body.createEl("label",{cls:"mg-book-metric"});
+  sizeRow.createSpan({text:tr("bookMetric")});
+  const picker=sizeRow.createEl("select");
+  for(const [value,key] of [["direct","bookDirect"],["total","bookTotal"]]){
+    const option=picker.createEl("option",{text:tr(key)});option.value=value;
+  }
+  const depthRow=body.createEl("label",{cls:"mg-book-metric mg-book-depth"});
+  depthRow.createSpan({text:tr("bookDepth")});
+  const depthPicker=depthRow.createEl("select");
+  for(const depth of [1,2,3]){
+    const item=depthPicker.createEl("option",{text:depth===1?tr("bookDepthOne"):tr("bookDepthN",{depth})});item.value=String(depth);
+  }
+  const help=body.createEl("p",{cls:"mg-book-metric-help"});
+  const search=body.createEl("input");search.type="search";search.placeholder=tr("bookSearch");search.setAttribute("aria-label",tr("bookSearch"));
+  const matches=body.createEl("p",{cls:"mg-book-search-count"});
+  matches.setAttribute("aria-live","polite");
+  const list=body.createEl("ol",{cls:"mg-book-rank-list",attr:{role:"list"}});
+  const nav=body.createDiv({cls:"mg-controls"});
+  let page=0,metric="direct",results=[];
+  const format=s=>s.normalize("NFKC").toLocaleLowerCase();
+  const searchIndex=new Map(rankRows.direct.map(({node})=>[node.id,format([overviewFullTitle(node),node.id,node.paper||"",node.path].join("\n"))]));
+  function syncRanking(){
+    const words=format(search.value).trim().split(/\s+/).filter(Boolean);
+    results=words.length?rankRows[metric].filter(({node})=>words.every(word=>searchIndex.get(node.id).includes(word))):rankRows[metric];
+    list.empty();nav.empty();
+    matches.textContent=words.length?tr("bookMatch")+" · "+results.length+(results.length?"":" · "+tr("bookSearchNone")):tr("bookRankScope");
+    const per=8,pages=Math.ceil(results.length/per);
+    page=Math.max(0,Math.min(page,pages-1));
+    for(const {node,score,rank} of results.slice(page*per,(page+1)*per)){
+      const b=button(list.createEl("li"),"",()=>handlers.reveal(node.id));
+      b.setAttribute("data-book-rank-id",node.id);
+      b.setAttribute("aria-label",tr("bookNodeScore",{rank,score,name:overviewFullTitle(node)}));
+      b.createSpan({cls:"mg-book-rank-number",text:"#"+rank});
+      b.createSpan({cls:"mg-book-rank-score",text:String(score)});
+      b.createSpan({text:overviewFullTitle(node)});
+    }
+    if(pages>1){
+      const prev=button(nav,tr("previousPage"),()=>{page--;syncRanking();nav.querySelector("button:not(:disabled)")?.focus();});
+      prev.disabled=!page;nav.createSpan({text:(page+1)+" / "+pages});
+      const next=button(nav,tr("nextPage"),()=>{page++;syncRanking();nav.querySelector("button:not(:disabled)")?.focus();});
+      next.disabled=page+1===pages;
+    }
+  }
+  function syncMetric(value,depth){
+    metric=value;picker.value=value;depthPicker.value=String(depth);depthPicker.disabled=value==="total";page=0;
+    help.textContent=value==="total"?tr("bookTotalHelp"):depth===1?tr("bookDirectHelp"):tr("bookDepthHelp",{depth});
+    syncRanking();
+  }
+  picker.addEventListener("change",()=>handlers.setMetric(picker.value));
+  depthPicker.addEventListener("change",()=>handlers.setDepth(Number(depthPicker.value)));
+  const updateSearch=()=>{page=0;syncRanking();};
+  search.addEventListener("compositionstart",()=>search.setAttribute("data-graph-composing",""));
+  search.addEventListener("compositionend",()=>{search.removeAttribute("data-graph-composing");updateSearch();});
+  search.addEventListener("input",ev=>{if(!graphCompositionKey(ev))updateSearch();});
+  search.addEventListener("keydown",ev=>{
+    if(!graphCompositionKey(ev)&&ev.key==="Enter"&&results.length){ev.preventDefault();handlers.reveal(results[page*8].node.id);}
+  });
+  syncChapters();
+  return {syncChapters,syncMetric};
+}
+async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
+  const isCurrent=()=>!ctx.isCurrent||ctx.isCurrent();
+  if(!isCurrent())return;
+  if(request.scope==="bases"){
+    mountGraphOverview(app,el,ctx,request,getIndex,startSettings,request.projection);return;
+  }
+  // No installed listener lives in this scope: it only constructs the graph projection.
+  const data=await getIndex(isCurrent);
+  if(!data||!isCurrent())return;
+  const {scope,sourcePath,paper}=request,settings=data.settings??startSettings;
+  const projection=scope==="book"?bookProjection(data,request.bookScope,path=>bookTagSet(app,path)):
+    scope==="neighborhood"?neighborhoodProjection(app,data,request):scope==="note"?overviewFromNote(data,sourcePath):
+    scope==="cross"?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
+  mountGraphOverview(app,el,ctx,request,getIndex,settings,projection);
+}
+const fullscreenGraphOwners=new WeakMap();
+function createGraphFullscreen(host,tr,onResize){
+  const doc=host.ownerDocument,win=doc.defaultView,buttons=new Set();
+  let mode=null,epoch=0,disposed=false,restoreFocus=null,listening=false;
+  function sync(resize=true){
+    const active=!!mode,show=mode==="native"||mode==="fallback";
+    host.classList.toggle("mg-graph-is-fullscreen",show);
+    host.classList.toggle("mg-graph-fullscreen-fallback",mode==="fallback");
+    for(const b of buttons){
+      b.textContent=tr(active?"overviewExitFullscreen":"overviewFullscreen");
+      b.setAttribute("title",tr(active?"overviewExitFullscreenTip":"overviewFullscreenTip"));
+      b.setAttribute("aria-pressed",String(active));
+      if(active)b.setAttribute("aria-keyshortcuts","Escape");else b.removeAttribute("aria-keyshortcuts");
+    }
+    if(resize&&host.isConnected!==false)onResize();
+  }
+  function exitOwnedNative(){
+    if(doc.fullscreenElement!==host||typeof doc.exitFullscreen!=="function")return;
+    try{void Promise.resolve(doc.exitFullscreen()).catch(()=>{});}catch{}
+  }
+  function listen(state){
+    if(listening===state)return;
+    listening=state;
+    const op=state?"addEventListener":"removeEventListener";
+    doc[op]("fullscreenchange",nativeChanged);
+    doc[op]("keydown",escape,true);
+  }
+  function close(restore=true){
+    if(!mode)return;
+    epoch++;mode=null;listen(false);
+    if(fullscreenGraphOwners.get(doc)===controller)fullscreenGraphOwners.delete(doc);
+    exitOwnedNative();sync();
+    const target=restoreFocus;restoreFocus=null;
+    if(restore&&target?.isConnected)target.focus?.({preventScroll:true});
+  }
+  function escape(ev){
+    if(ev.key!=="Escape"||graphCompositionKey(ev)||fullscreenGraphOwners.get(doc)!==controller)return;
+    ev.preventDefault();ev.stopPropagation();close();
+  }
+  function nativeChanged(){
+    if(doc.fullscreenElement===host&&mode){mode="native";sync();}
+    else if(mode==="native")close();
+  }
+  function toggle(event){
+    if(disposed)return;
+    if(mode){close();return;}
+    fullscreenGraphOwners.get(doc)?.close(false);
+    fullscreenGraphOwners.set(doc,controller);
+    restoreFocus=doc.activeElement?.isConnected?doc.activeElement:event?.currentTarget;
+    const token=++epoch;
+    listen(true);
+    const desktop=!win?.matchMedia?.("(pointer: coarse)")?.matches;
+    const supported=desktop&&doc.fullscreenEnabled!==false&&typeof host.requestFullscreen==="function";
+    if(!supported){mode="fallback";sync();return;}
+    mode="pending";sync();
+    const rejected=()=>{
+      if(disposed||token!==epoch||mode!=="pending")return;
+      mode="fallback";sync();
+    };
+    try{
+      void Promise.resolve(host.requestFullscreen()).then(()=>{
+        if(disposed||token!==epoch){
+          if(!mode||fullscreenGraphOwners.get(doc)!==controller)exitOwnedNative();
+          return;
+        }
+        if(doc.fullscreenElement===host){mode="native";sync();}
+        else rejected();
+      },rejected);
+    }catch{rejected();}
+  }
+  const controller={close,addButton(parent){
+    const control=button(parent,tr("overviewFullscreen"),toggle);
+    control.addClass("mg-graph-fullscreen-toggle");
+    buttons.add(control);sync(false);return control;
+  },dispose(){
+    if(disposed)return;
+    disposed=true;
+    close(false);listen(false);buttons.clear();restoreFocus=null;
+  }};
+  return controller;
+}
+function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
+  const {scope}=request,note=scope==="note",cross=scope==="cross",hood=scope==="neighborhood",grouped=scope==="bases",book=scope==="book";
+  const tr=graphTranslator(settings);
+  const {nodes,links,outside,papers,dropped,capped,centerId,memberCount,crossCount,bookGroups,metrics,proof,sourceLabels}=projection;
+  const byId=new Map(nodes.map(n=>[n.id,n]));
+  const recenterable=id=>hood&&id!==centerId&&byId.has(id);
+  const counts=book?metrics.direct:directCounts(nodes,links);
+  const groupState=request.layoutState??=(request.bookState||{});
+  const keywordSettings=groupState.keyword??={value:"",context:true};
+  const keywordIndex=graphKeywordEntries(nodes);
+  let allKeywordMatches=graphKeywordMatches(keywordIndex,keywordSettings.value),keyword=null,keywordControl=null;
+  let metric=groupState?.metric==="total"?"total":"direct",depth=[2,3].includes(groupState?.depth)?groupState.depth:1;
+  const depthScores=book?new Map([[1,metrics.direct]]):null;
+  function proofScores(){
+    if(!depthScores.has(depth))depthScores.set(depth,bookProofReach(nodes,links,depth));
+    return depthScores.get(depth);
+  }
+  const rankRows=book?{direct:bookRankRows(nodes,proofScores()),total:bookRankRows(nodes,metrics.total)}:null;
+  const selectedScores=()=>metric==="total"?metrics.total:proofScores();
+  const score=id=>(book?selectedScores():counts).get(id);
+  let layoutMode=groupState?.layoutMode==="proof"?"proof":"overview";
+  const layoutSeeds=new Map(),layoutDrafts=new Map();
+  groupState.layoutCameras??={};
+  groupState.layoutMode=layoutMode;
+  const layoutProjection=book?projection:overviewLayoutProjection(scope,nodes,links,counts);
+  const layoutCenter=book||grouped?null:(byId.has(centerId)?centerId:null)||(layoutProjection.bookGroups.length===1?
+    nodes.reduce((best,n)=>!best||score(n.id)>score(best.id)||score(n.id)===score(best.id)&&n.id.localeCompare(best.id)<0?n:best,null)?.id:null);
+  const radius=id=>book?null:graphRadius(counts.get(id));
+  function seedLayout(mode){
+    if(!layoutSeeds.has(mode)){
+      const options=book?{}:{centerId:layoutCenter,radius};
+      const seeded=mode==="proof"?bookGraphLayout(layoutProjection.nodes,links,counts):organicBookLayout(layoutProjection,options);
+      layoutSeeds.set(mode,seeded);
+    }
+    return layoutSeeds.get(mode);
+  }
+  let rawLayout=seedLayout(layoutMode);
+  const collapsed=new Set(book?(groupState.collapsed||[]).filter(key=>bookGroups.some(g=>g.key===key)):[]);
+  const featured=new Set();
+  function refreshFeatured(){
+    featured.clear();
+    const ordered=book?rankRows[metric].map(r=>r.node):[...nodes].sort((a,b)=>score(b.id)-score(a.id)||a.id.localeCompare(b.id));
+    for(const {id} of ordered){
+      const p=rawLayout.get(id);
+      if(book||[...featured].every(key=>{const q=rawLayout.get(key);return Math.hypot(p.x-q.x,p.y-q.y)>135;}))featured.add(id);
+      if(featured.size>=(book?6:4))break;
+    }
+  }
+  refreshFeatured();
   const initial=new Map(), positions=new Map(), vertices=new Map(), lines=[],incident=new Map();
   const midX=GRAPH_WIDTH/2,midY=GRAPH_HEIGHT/2;
-  let fit=1.18;
-  for(const p of rawLayout.values()){
-    fit=Math.min(fit,(midX-37)/Math.max(1,Math.abs(p.x-midX)),(midY-46)/Math.max(1,Math.abs(p.y-midY)));
-  }
-  const defaultSpacing=Math.max(100,Math.round(100*fit));
+  const defaultSpacing=100;
   let spacing=defaultSpacing;
+  const initialMax=book?Math.max(1,...selectedScores().values()):1;
   for(const [id,p] of rawLayout){
-    const v={...p,x:midX+(p.x-midX)*spacing/100,y:midY+(p.y-midY)*spacing/100};
+    const r=book?bookNodeRadius(score(id),initialMax):radius(id);
+    const v={...p,x:midX+(p.x-midX)*spacing/100,y:midY+(p.y-midY)*spacing/100,r};
     initial.set(id,v);positions.set(id,{...v});
   }
-  const pane=el.createDiv({cls:cross?"mg-overview mg-cross-paper-overview":"mg-overview"});
+  const surface=el.createDiv({cls:"mg-overview-surface"});
+  const pane=surface.createDiv({cls:book?"mg-overview mg-book-overview":grouped?"mg-overview mg-bases-overview":cross?"mg-overview mg-cross-paper-overview":"mg-overview"});
   const controls=pane.createDiv({cls:"mg-controls"});
-  const focusPane=el.createDiv({cls:"mg-focus-pane"});
+  const focusTools=surface.createDiv({cls:"mg-controls mg-fullscreen-focus-controls"});
+  focusTools.hidden=true;
+  const focusPane=surface.createDiv({cls:"mg-focus-pane"});
   focusPane.hidden=true;
-  let focused=null,focusButton=null,arrangeButton=null,undoButton=null,arrangeUndo=null,mouseClicks=[];
+  let focused=null,focusButton=null,arrangeButton=null,undoButton=null,arrangeUndo=null,mouseClicks=[],released=false,centerRevision=0;
+  const alive=()=>!released&&pane.isConnected!==false&&(!ctx.isCurrent||ctx.isCurrent());
+  const resolve=(id,current)=>resolveGraphSource(getIndex,id,current);
   const kindsById=new Map(nodes.map(n=>[n.id,n.kind])),hiddenKinds=new Set();
   const {shell,graph:graphCol,split}=readerSplit(pane);
   const display=graphCol.createDiv({cls:"mg-overview-display"});
+  // Keep the full, selectable title outside the moving scene.
+  const fullTitle=graphCol.createEl("p",{cls:"mg-overview-full-title"});
+  fullTitle.hidden=true;
   const status=graphCol.createEl("p",{text:tr("overviewHint"),cls:"mg-overview-status"});
-  const reader=new SourceReader(app,split,settings);
-  const bridgeDetail=cross||hood?graphCol.createDiv({cls:"mg-bridge-detail"}):null;
-  const pic=svg(display,"svg",{viewBox:`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`,role:"group","aria-label":tr("overviewAria")});
-  const defs=svg(pic,"defs"), serial=++paperSvgSerial;
-  const addMarker=which=>{
-    const id=`mg-overview-${serial}-${which}`;
-    const mark=svg(defs,"marker",{id,markerWidth:7,markerHeight:7,refX:6.5,refY:3.5,orient:"auto",markerUnits:"userSpaceOnUse"});
-    svg(mark,"path",{d:"M 0 0 L 7 3.5 L 0 7 z",class:"mg-overview-arrow "+which});return `url(#${id})`;
+  if(book)status.setAttribute("aria-live","polite");
+  const bookStats=book?graphCol.createEl("p",{cls:"mg-book-node-stats"}):null;
+  if(bookStats)bookStats.hidden=true;
+  const groupConnections=new Map(),bundleTargets=new Map();
+  if(grouped)for(const e of links)for(const id of [e.target,e.source]){
+    if(!groupConnections.has(id))groupConnections.set(id,[]);
+    groupConnections.get(id).push(e);
+  }
+  let selectedBundle=null;
+  const clearBundle=()=>{
+    if(selectedBundle)bundleTargets.get(selectedBundle)?.setAttribute("aria-pressed","false");
+    selectedBundle=null;
   };
-  const solidMarker=addMarker("main"),auxMarker=addMarker("aux"),bridgeMarker=addMarker("bridge"),activeMarker=addMarker("active");
-  const localHoverMarker=cross?addMarker("local-hover"):null,layer=svg(pic,"g");
-  let x=0,y=0,z=1,drag=null,pinch=null,dragInk=null,showAux=true,selected=null,pinned=null,allLabels=false,sizeObserver=null;
+  const proofIsCurrent=()=>alive()&&(!ctx.proofIsCurrent||ctx.proofIsCurrent());
+  const openBundle=e=>{
+    if(!proofIsCurrent())return;
+    clearBundle();selectedBundle=e;
+    bundleTargets.get(e)?.setAttribute("aria-pressed","true");updatePaintStyle();
+    reader.showBundle(e,activate);
+  };
+  const aside=book?split.createDiv({cls:"mg-book-aside"}):split;
+  const controlsMount=book?aside.createDiv({cls:"mg-book-tools"}):null;
+  const reader=grouped?new BasesProofReader(app,split,settings,sourceLabels||new Map(),groupConnections,openBundle,proofIsCurrent,resolve):new SourceReader(app,aside,settings);
+  const bridgeDetail=cross||hood?graphCol.createDiv({cls:"mg-bridge-detail"}):null;
+  const pic=graphAttrs(display.createDiv({cls:"mg-overview-stage"}),{role:"group","aria-label":tr("overviewAria")});
+  if(layoutCenter)pic.setAttribute("data-centered-node",layoutCenter);
+  const layer=pic.createDiv({cls:"mg-graph-layer"});
+  let x=0,y=0,z=1,minZoom=.4,drag=null,pinch=null,dragInk=null,showAux=true,selected=null,pinned=null,allLabels=false,sizeObserver=null;
+  let activeEdges=new Set(),nearNodes=new Set(),hoverLocalInk=false,bundleHover=null,bundleFocus=null;
+  const inks=new Map(),paintScene={nodes:[],batches:[],inks,selected:null,pinned:null,dragInk:null,nearNodes};
+  let visibleScene={nodes:[],edges:[]};
+  function updatePaintStyle(){
+    paintScene.selected=selected;paintScene.pinned=pinned;paintScene.dragInk=dragInk;paintScene.nearNodes=nearNodes;
+    paintScene.batches=overviewStyleBatches(visibleScene.edges,{
+      selected,activeEdges,hoverLocalInk,dragInk,soft:layoutMode==="overview",bundleHot:rec=>rec===bundleHover||rec===bundleFocus||rec.e===selectedBundle
+    });
+    canvas.invalidate();
+  }
+  const canvas=createGraphCanvas(pic,()=>{
+    if(pane.hidden||!alive())return null;
+    const width=pic.clientWidth,height=pic.clientHeight;
+    if(width<1||height<1)return null;
+    const scale=Math.min(width/GRAPH_WIDTH,height/GRAPH_HEIGHT);
+    return {width,height,x:(width-GRAPH_WIDTH*scale)/2+x*scale,y:(height-GRAPH_HEIGHT*scale)/2+y*scale,scale:scale*z};
+  },(ctx,colors,viewport)=>paintOverview(ctx,colors,viewport,paintScene));
   const fingers=new Map();
-  let pixelScale=1;
+  let pixelScale=1,letterX=0,letterY=0,bookControls=null,bookTabId=null,syncKinds=null;
+  const labelEls=new Map(),caption=overviewCaptionMap(nodes),widthCache=new Map(),labelGeometry=new Map();
+  let labelsPlaced=new Set();
+  let labelTimer=null,labelMeasure=null,labelFont="sans-serif",labelMeasureReady=false;
+  const clearLabels=()=>{if(labelTimer!==null)clearTimeout(labelTimer);labelTimer=null;};
+  function labelWidth(id,fontSize){
+    const text=caption.get(id),prior=widthCache.get(id);
+    if(prior?.size===fontSize)return prior.width;
+    if(!labelMeasureReady){
+      labelMeasureReady=true;
+      const doc=pic.ownerDocument;
+      labelMeasure=canvas.canvas.getContext?.("2d")||null;
+      labelFont=doc.defaultView?.getComputedStyle?.(display)?.fontFamily||labelFont;
+    }
+    if(labelMeasure)labelMeasure.font="550 "+fontSize+"px "+labelFont;
+    // The fallback is used only when a host does not provide a canvas context.
+    const width=labelMeasure?.measureText(text).width??[...text].reduce((sum,c)=>sum+(c===" "?.32:c.charCodeAt(0)>255?1:.58)*fontSize,0);
+    widthCache.set(id,{size:fontSize,width});
+    return width;
+  }
+  function readableSize(){return Math.min(book?720:64,12/(pixelScale*z));}
+  function layoutLabels(){
+    if(pane.hidden||!alive()||drag||pinch)return;
+    const compact=!allLabels&&11*pixelScale*z<12,cards=[],margin=compact?36:90;
+    const left=(-x-letterX)/z,top=(-y-letterY)/z,w=(GRAPH_WIDTH+2*letterX)/z,h=(GRAPH_HEIGHT+2*letterY)/z;
+    const visible={left,top,right:left+w,bottom:top+h};
+    for(const [id,p] of visibleScene.nodes){
+      const force=id===pinned||id===centerId||(book&&(id===selected||vertices.get(id)===pic.ownerDocument.activeElement||!selected&&id===rankRows[metric][0]?.node.id));
+      const priority=force?2:featured.has(id)||keyword&&keyword.matches.size<=10&&keyword.matches.has(id)?1:0;
+      if(book&&(!force&&compact&&!priority||!visibleSegment(p.x,p.y,p.x,p.y,visible,p.r+margin)))continue;
+      const fontSize=11+(p.r-8)*.24;
+      const size=Math.ceil(compact&&priority?readableSize():fontSize);
+      cards.push({id,x:p.x,y:p.y,r:p.r,size,width:labelWidth(id,size),force,count:score(id),priority});
+    }
+    const next=new Set();
+    for(const [id,pos] of placeOverviewLabels(cards,w,h,allLabels,left,top)){
+      const label=labelEls.get(id),old=labelGeometry.get(id);
+      if(!labelsPlaced.has(id))label.classList.remove("mg-label-offscreen");
+      next.add(id);
+      if(!old||old.hidden!==pos.hidden)label.classList.toggle("mg-overview-label-occluded",pos.hidden);
+      if(!old||old.x!==pos.x||old.y!==pos.y||old.anchor!==pos.anchor){
+        const anchor={start:"0%",middle:"-50%",end:"-100%"}[pos.anchor]||"-50%";
+        Object.assign(label.style,{left:pos.x+"px",top:pos.y+"px",transform:"translate("+anchor+", -84%)"});
+      }
+      labelGeometry.set(id,pos);
+    }
+    for(const id of labelsPlaced)if(!next.has(id))labelEls.get(id).classList.add("mg-label-offscreen");
+    labelsPlaced=next;
+  }
+  function scheduleLabels(){
+    clearLabels();
+    labelTimer=setTimeout(()=>{labelTimer=null;layoutLabels();},90);
+  }
   const transform=()=>{
-    layer.setAttribute("transform",`translate(${x} ${y}) scale(${z})`);
-    const rect=pic.getBoundingClientRect();
-    pixelScale=Math.min(rect.width/GRAPH_WIDTH,rect.height/GRAPH_HEIGHT)||1;
+    const width=pic.clientWidth,height=pic.clientHeight;
+    pixelScale=Math.min(width/GRAPH_WIDTH,height/GRAPH_HEIGHT)||1;
+    const bx=(width-GRAPH_WIDTH*pixelScale)/2,by=(height-GRAPH_HEIGHT*pixelScale)/2;
+    letterX=Math.max(0,bx/pixelScale);letterY=Math.max(0,by/pixelScale);
+    layer.style.transform="translate("+(bx+x*pixelScale)+"px,"+(by+y*pixelScale)+"px) scale("+(pixelScale*z)+")";
     display.classList.toggle("mg-overview-compact",!allLabels&&11*pixelScale*z<12);
-    display.style.setProperty?.("--mg-readable-label",Math.min(64,12/(pixelScale*z))+"px");
+    display.style.setProperty("--mg-readable-label",readableSize()+"px");
+    if(grouped)for(const target of bundleTargets.values())target.style.height=(16/(pixelScale*z))+"px";
+    groupState.layoutCameras[layoutMode]={x,y,z,minZoom};
+    canvas.invalidate();
   };
   function renderPositions(changed=null){
     const ids=changed||vertices.keys(),updated=changed?new Set():lines;
     for(const id of ids){
       const p=positions.get(id),g=vertices.get(id);
-      g.setAttribute("transform",`translate(${p.x} ${p.y})`);
+      g.style.transform="translate("+p.x+"px,"+p.y+"px)";
       if(changed)for(const item of incident.get(id)||[])updated.add(item);
     }
-    for(const {e,l} of updated){
-      // The overview draws proof flow from prerequisite to result, without changing the index's direction.
-      const a=positions.get(e.aux?e.source:e.target),b=positions.get(e.aux?e.target:e.source),dx=b.x-a.x,dy=b.y-a.y,d=Math.max(1,Math.hypot(dx,dy)),nx=dx/d,ny=dy/d;
-      l.setAttribute("x1",a.x+nx*(a.r+1));l.setAttribute("y1",a.y+ny*(a.r+1));
-      l.setAttribute("x2",b.x-nx*(b.r+4));l.setAttribute("y2",b.y-ny*(b.r+4));
+    for(const record of updated){
+      const {e,target,badge}=record;
+      // Proof flow is prerequisite to result; index directions stay unchanged.
+      const [from,to]=relationDrawEndpoints(e.source,e.target,e.aux);
+      const a=positions.get(from),b=positions.get(to);
+      const dx=b.x-a.x,dy=b.y-a.y,d=Math.max(1,Math.hypot(dx,dy)),nx=dx/d,ny=dy/d,offset=e.opposite?7:0;
+      const x1=a.x+nx*(a.r+1)-ny*offset,y1=a.y+ny*(a.r+1)+nx*offset;
+      const x2=b.x-nx*(b.r+4)-ny*offset,y2=b.y-ny*(b.r+4)+nx*offset;
+      Object.assign(record,{x1,y1,x2,y2,nx,ny});
+      if(target){
+        const theta=Math.atan2(y2-y1,x2-x1),len=Math.max(6,Math.hypot(x2-x1,y2-y1));
+        Object.assign(target.style,{left:x1+"px",top:y1+"px",width:len+"px",transform:"rotate("+theta+"rad) translateY(-50%)"});
+        badge.style.transform="translate(-50%,-50%) rotate("+(-theta)+"rad)";
+      }
+    }
+    canvas.invalidate();
+  }
+  const foldedNode=id=>book&&collapsed.has(byId.get(id)?.bookGroup);
+  const baseNodeVisible=id=>byId.has(id)&&!hiddenKinds.has(kindsById.get(id))&&!foldedNode(id);
+  const nodeVisible=id=>baseNodeVisible(id)&&(!keyword||keyword.visible.has(id));
+  const edgeVisible=e=>(showAux||!e.aux)&&nodeVisible(e.source)&&nodeVisible(e.target);
+  function* keywordNeighbors(id){
+    for(const {e} of incident.get(id)||[]){
+      if(!showAux&&e.aux)continue;
+      yield e.source===id?e.target:e.source;
     }
   }
-  const nodeVisible=id=>!hiddenKinds.has(kindsById.get(id));
-  const edgeVisible=e=>(showAux||!e.aux)&&nodeVisible(e.source)&&nodeVisible(e.target);
-  const motion=createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint:renderPositions,win:pic.ownerDocument.defaultView,
-    isLive:()=>!pane.hidden&&pane.isConnected!==false&&(!ctx.isCurrent||ctx.isCurrent())});
+  function applyKeyword(){
+    if(!alive())return;
+    stopOverviewMotion();
+    allKeywordMatches=graphKeywordMatches(keywordIndex,keywordSettings.value);
+    updateVisibility();highlight(pinned&&nodeVisible(pinned)?pinned:null);
+  }
+  const motion=createOverviewMotion({positions,incident,nodeVisible,edgeVisible,visiblePositions:()=>visibleScene.nodes,paint:renderPositions,win:pic.ownerDocument.defaultView,onSettle:scheduleLabels,
+    isLive:()=>!pane.hidden&&alive()});
   function dragMark(id){
     if(dragInk||!nodeVisible(id))return;
-    const marked=vertices.get(id),neighbors=new Set(),edges=[];
-    for(const {e,l} of incident.get(id)||[]){
-      if(!edgeVisible(e))continue;
-      const g=vertices.get(e.source===id?e.target:e.source);
-      if(g!==marked)neighbors.add(g);
-      edges.push([l,l.getAttribute("marker-end")]);
-      l.classList.add("mg-drag-edge");
-      if(hasRelationArrow(e.kind))l.setAttribute("marker-end",activeMarker);
+    const neighbors=new Set(),edges=new Set();
+    for(const record of incident.get(id)||[]){
+      const {e}=record;if(!edgeVisible(e))continue;
+      const other=e.source===id?e.target:e.source;
+      if(other!==id)neighbors.add(other);
+      edges.add(record);
     }
-    dragInk={marked,neighbors,edges};
-    marked.classList.add("mg-drag-node");
-    for(const g of neighbors)g.classList.add("mg-drag-neighbor");
-    display.classList.add("mg-overview-dragging");
+    dragInk={id,neighbors,edges};
+    vertices.get(id)?.classList.add("mg-drag-node");
+    for(const other of neighbors)vertices.get(other)?.classList.add("mg-drag-neighbor");
+    display.classList.add("mg-overview-dragging");updatePaintStyle();
   }
   function clearDragMark(){
     if(!dragInk)return;
-    const {marked,neighbors,edges}=dragInk;dragInk=null;
+    const {id,neighbors}=dragInk;dragInk=null;
     display.classList.remove("mg-overview-dragging");
-    marked.classList.remove("mg-drag-node");
-    for(const g of neighbors)g.classList.remove("mg-drag-neighbor");
-    for(const [l,marker] of edges){l.classList.remove("mg-drag-edge");l.setAttribute("marker-end",marker);}
+    vertices.get(id)?.classList.remove("mg-drag-node");
+    for(const other of neighbors)vertices.get(other)?.classList.remove("mg-drag-neighbor");
+    updatePaintStyle();
   }
   const stopOverviewMotion=()=>{clearDragMark();motion.stop();};
   const clearArrangeUndo=()=>{arrangeUndo=null;if(undoButton)undoButton.disabled=true;};
@@ -1586,7 +2967,11 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     motion.stop();
     const visible=nodes.filter(n=>nodeVisible(n.id));
     if(visible.length<2)return;
-    const next=arrangeOverview(visible,positions,spacing),anchor=next.get(pinned),old=positions.get(pinned);
+    const next=new Map(visible.map(n=>[n.id,{...rawLayout.get(n.id)}]));
+    if(spacing!==100)for(const p of next.values()){
+      p.x=midX+(p.x-midX)*spacing/100;p.y=midY+(p.y-midY)*spacing/100;
+    }
+    const anchor=next.get(pinned),old=positions.get(pinned);
     let dx=0,dy=0;
     if(anchor&&old){
       // Keep the viewport unchanged; move the lane layout around the selected node instead.
@@ -1602,39 +2987,40 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
       previous.set(id,{x:point.x,y:point.y});point.x=nx;point.y=ny;
     }
     if(!previous.size)return;
-    arrangeUndo=previous;undoButton.disabled=false;renderPositions(previous.keys());
+    arrangeUndo=previous;undoButton.disabled=false;renderPositions(previous.keys());scheduleLabels();
   }
   function undoTidy(){
     if(!arrangeUndo||drag||pinch)return;
     motion.stop();
     const previous=arrangeUndo;
     for(const [id,p] of previous)Object.assign(positions.get(id),p);
-    clearArrangeUndo();renderPositions(previous.keys());
+    clearArrangeUndo();renderPositions(previous.keys());scheduleLabels();
   }
   let visibleNodes=0,visibleEdges=0,lastPinned=null;
-  let activeEdges=new Set(),nearNodes=new Set(),hoverLocalInk=false;
   function updateVisibility(){
-    visibleNodes=visibleEdges=0;
-    for(const {e,l} of lines){
-      const shown=edgeVisible(e),value=shown?"":"none";
-      if(l.style.display!==value)l.style.display=value;
-      if(shown)visibleEdges++;
-    }
+    keyword=graphKeywordMembership(allKeywordMatches,baseNodeVisible,keywordNeighbors,keywordSettings.context,foldedNode);
+    paintScene.keyword=keyword;keywordControl?.setResult(keyword);
+    visibleScene=visibleOverviewScene(positions,lines,nodeVisible,edgeVisible);
+    paintScene.nodes=visibleScene.nodes;visibleNodes=visibleScene.nodes.length;visibleEdges=visibleScene.edges.length;
+    if(grouped)for(const [e,target] of bundleTargets)target.hidden=!edgeVisible(e);
     for(const [id,g] of vertices){
-      const shown=nodeVisible(id),value=shown?"":"none";
-      if(g.style.display!==value)g.style.display=value;
-      if(shown)visibleNodes++;
+      const shown=nodeVisible(id);if(g.hidden===shown)g.hidden=!shown;
+      const hit=shown&&keyword?.matches.has(id),priority=hit&&keyword.matches.size<=10;
+      const badge=keyword&&shown?(hit?"match":"neighbor"):null;
+      if(g.getAttribute("data-graph-keyword-role")!==badge){
+        if(badge)g.setAttribute("data-graph-keyword-role",badge);else g.removeAttribute("data-graph-keyword-role");
+      }
+      const isPriority=g.classList.contains("mg-keyword-priority");
+      if(isPriority!==!!priority)g.classList.toggle("mg-keyword-priority",!!priority);
     }
-  }
-  function markEdge({e,l},active){
-    l.classList.toggle("mg-emphasis",active);
-    const emphasis=hoverLocalInk&&!e.bridge?localHoverMarker:activeMarker;
-    if(hasRelationArrow(e.kind))l.setAttribute("marker-end",active?emphasis:e.bridge?bridgeMarker:e.aux?auxMarker:solidMarker);
+    if(book&&(!bookTabId||!nodeVisible(bookTabId)))setBookTab(rankRows[metric].find(r=>nodeVisible(r.node.id))?.node.id);
+    // Every caller resolves its selected/hover state with highlight before a frame can run.
+    scheduleLabels();
   }
   function highlight(id,pointerHover=false){
     if(id&&!nodeVisible(id))id=null;
-    const nextHover=!!(cross&&id&&pointerHover),hoverChanged=hoverLocalInk!==nextHover;
-    if(hoverChanged){
+    const nextHover=!!(cross&&id&&pointerHover);
+    if(hoverLocalInk!==nextHover){
       hoverLocalInk=nextHover;
       display.classList.toggle("mg-overview-hovering",hoverLocalInk);
     }
@@ -1650,12 +3036,10 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
       if(!edgeVisible(e))continue;
       hot.add(record);near.add(e.source);near.add(e.target);if(!e.aux&&e.source===id)prerequisites++;
     }
-    for(const record of activeEdges)if(!hot.has(record))markEdge(record,false);
-    for(const record of hot)if(!activeEdges.has(record)||hoverChanged&&!record.e.bridge)markEdge(record,true);
     activeEdges=hot;
     for(const node of nearNodes)if(!near.has(node))vertices.get(node)?.classList.remove("mg-near");
     for(const node of near)if(!nearNodes.has(node))vertices.get(node)?.classList.add("mg-near");
-    nearNodes=near;
+    nearNodes=near;updatePaintStyle();
     if(lastPinned!==pinned){
       if(lastPinned)vertices.get(lastPinned)?.setAttribute("aria-pressed","false");
       if(pinned)vertices.get(pinned)?.setAttribute("aria-pressed","true");
@@ -1669,7 +3053,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
       if(visibleLinks.length){
         const list=bridgeDetail.createEl("ul");
         for(const {e} of visibleLinks){
-          const fromId=e.aux?e.source:e.target,toId=e.aux?e.target:e.source;
+          const [fromId,toId]=relationDrawEndpoints(e.source,e.target,e.aux);
           const from=hood?byId.get(fromId):nodes.find(n=>n.id===fromId),to=hood?byId.get(toId):nodes.find(n=>n.id===toId);
           const connector=hasRelationArrow(e.kind)?"→":"—";
           const label=e.kind==="wiki"?tr("neighborhoodWiki"):relationshipLabel(e.kind||"proof",settings);
@@ -1678,25 +3062,154 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
         }
       }
     }
-    const selectedNode=nodes.find(n=>n.id===id);
-    status.textContent=id?tr("overviewActive",{label:selectedNode?.label+(cross?" · "+selectedNode?.paper:""),prerequisites,inbound:counts.get(id)}):tr("overviewSummary",{visibleNodes,nodes:nodes.length,edges:visibleEdges,hint:tr(visibleNodes?"overviewMouseHelp":"overviewNothingVisible")});
+    const selectedNode=byId.get(id);
+    const shownTitle=selectedNode?overviewFullTitle(selectedNode):"";
+    if(fullTitle.textContent!==shownTitle)fullTitle.textContent=shownTitle;
+    if(fullTitle.hidden===!!shownTitle)fullTitle.hidden=!shownTitle;
+    if(book){
+      bookStats.hidden=!id;
+      if(id)bookStats.textContent=tr("bookNodeStats",{direct:metrics.direct.get(id),total:metrics.total.get(id)})+
+        (metric==="direct"&&depth>1?" "+tr("bookReachStat",{depth,count:proofScores().get(id)}):"");
+      const summary=tr("bookSummary",{shown:visibleNodes,nodes:nodes.length,visible:visibleEdges,links:links.length,proof});
+      if(status.textContent!==summary)status.textContent=summary;
+      scheduleLabels();
+    }else status.textContent=grouped?(selectedNode?tr("basesGroupSummary",{name:selectedNode.label,nodes:selectedNode.memberCount,inner:selectedNode.innerCount}):
+      tr("basesSummary",{groups:nodes.length,nodes:memberCount,links:links.length,cross:crossCount})):
+      id?(cross&&selectedNode?.paper?selectedNode.paper+" · ":"")+tr("overviewActive",{prerequisites,inbound:counts.get(id)}):tr("overviewSummary",{visibleNodes,nodes:nodes.length,edges:visibleEdges,hint:tr(visibleNodes?"overviewMouseHelp":"overviewNothingVisible")});
   }
   function pointer(ev){
     const box=pic.getBoundingClientRect(), scale=Math.min(box.width/GRAPH_WIDTH,box.height/GRAPH_HEIGHT)||1;
     return [(ev.clientX-box.left-(box.width-GRAPH_WIDTH*scale)/2)/scale,(ev.clientY-box.top-(box.height-GRAPH_HEIGHT*scale)/2)/scale];
   }
   const zoom=(factor,px=GRAPH_WIDTH/2,py=GRAPH_HEIGHT/2)=>{
-    const next=Math.min(4,Math.max(.4,z*factor));x=px-(px-x)*next/z;y=py-(py-y)*next/z;z=next;transform();
+    const next=Math.min(4,Math.max(minZoom,z*factor));x=px-(px-x)*next/z;y=py-(py-y)*next/z;z=next;transform();scheduleLabels();
   };
+  function fitGraph(){
+    if(drag||pinch)return;
+    const visible=visibleScene.nodes.map(([,p])=>p);
+    if(!visible.length)return;
+    stopOverviewMotion();
+    const left=Math.min(...visible.map(p=>p.x-p.r)),right=Math.max(...visible.map(p=>p.x+p.r));
+    const top=Math.min(...visible.map(p=>p.y-p.r)),bottom=Math.max(...visible.map(p=>p.y+p.r));
+    // A single chapter/note and a selected neighbourhood have a meaningful central node.
+    const center=layoutMode==="overview"&&layoutCenter&&nodeVisible(layoutCenter)?positions.get(layoutCenter):null;
+    const cx=center?.x??(left+right)/2,cy=center?.y??(top+bottom)/2;
+    const w=2*Math.max(cx-left,right-cx),h=2*Math.max(cy-top,bottom-cy);
+    const scale=Math.min(1.25,(GRAPH_WIDTH-90)/Math.max(1,w),(GRAPH_HEIGHT-90)/Math.max(1,h));
+    minZoom=Math.min(.4,scale);z=scale;x=midX-cx*z;y=midY-cy*z;
+    transform();scheduleLabels();
+  }
+  function setBookTab(id){
+    if(id===bookTabId)return;
+    vertices.get(bookTabId)?.setAttribute("tabindex","-1");
+    bookTabId=id||null;
+    vertices.get(bookTabId)?.setAttribute("tabindex","0");
+  }
+  function centerBookFocus(id,zoomToRead){
+    const p=positions.get(id);
+    if(!p)return;
+    const sx=x+p.x*z,sy=y+p.y*z;
+    if(!zoomToRead&&sx>=25&&sx<=GRAPH_WIDTH-25&&sy>=25&&sy<=GRAPH_HEIGHT-25)return;
+    if(zoomToRead)z=Math.max(z,Math.min(2.2,1/pixelScale));
+    x=midX-p.x*z;y=midY-p.y*z;transform();scheduleLabels();
+  }
+  function nextBookFocus(id,key){
+    const origin=positions.get(id),horizontal=key==="ArrowLeft"||key==="ArrowRight",sign=key==="ArrowLeft"||key==="ArrowUp"?-1:1;
+    let best=null,cost=Infinity;
+    for(const [other,p] of visibleScene.nodes){
+      if(other===id)continue;
+      const dx=p.x-origin.x,dy=p.y-origin.y,axis=sign*(horizontal?dx:dy),crossing=horizontal?dy:dx;
+      if(axis<1)continue;
+      const score=axis+Math.abs(crossing)*2.4;
+      if(score<cost){best=other;cost=score;}
+    }
+    if(best){centerBookFocus(best,false);setBookTab(best);vertices.get(best)?.focus({preventScroll:true});}
+  }
+  function revealBook(id){
+    if(!byId.has(id))return;
+    stopOverviewMotion();
+    const node=byId.get(id),groupChanged=collapsed.delete(node.bookGroup),kindChanged=hiddenKinds.delete(node.kind);
+    if(groupChanged){groupState.collapsed=[...collapsed];bookControls.syncChapters();}
+    if(kindChanged)syncKinds?.();
+    if(groupChanged||kindChanged){clearArrangeUndo();updateVisibility();}
+    // The existing locator still reveals its exact hit even if a different diagram keyword is active.
+    if(keyword&&!nodeVisible(id))keywordControl?.reset();
+    centerBookFocus(id,true);activate(id);vertices.get(id)?.focus({preventScroll:true});
+  }
+  function setBookGroups(key,hide){
+    stopOverviewMotion();clearArrangeUndo();
+    for(const group of bookGroups){
+      if(key!==null&&key!==group.key)continue;
+      if(hide)collapsed.add(group.key);else collapsed.delete(group.key);
+    }
+    groupState.collapsed=[...collapsed];bookControls.syncChapters();
+    updateVisibility();
+    if(pinned&&!baseNodeVisible(pinned))resetSelection();
+    else highlight(selected||pinned);
+  }
+  function setOverviewLayout(value){
+    if((value!=="overview"&&value!=="proof")||value===layoutMode||drag||pinch)return layoutMode;
+    stopOverviewMotion();clearArrangeUndo();
+    layoutDrafts.set(layoutMode,{spacing,points:new Map([...positions].map(([id,p])=>[id,{x:p.x,y:p.y}]))});
+    layoutMode=value;groupState.layoutMode=value;rawLayout=seedLayout(value);
+    const draft=layoutDrafts.get(value),max=book?Math.max(1,...selectedScores().values()):1;
+    spacing=draft?.spacing??defaultSpacing;
+    spacingInput.value=String(spacing);spacingLabel.textContent=tr("spacingLabel",{percent:spacing});
+    for(const [id,p] of rawLayout){
+      const start={...p,r:book?bookNodeRadius(score(id),max):radius(id)};
+      initial.set(id,start);
+      Object.assign(positions.get(id),start,draft?.points.get(id));
+    }
+    const prior=groupState.layoutCameras[value];
+    if(prior){({x,y,z,minZoom}=prior);transform();}
+    else{
+      x=0;y=0;z=1;minZoom=.4;
+      fitGraph();transform();
+    }
+    refreshFeatured();
+    for(const [id,g] of vertices){
+      g.classList.toggle("mg-hub",featured.has(id));g.classList.toggle("mg-featured",featured.has(id));
+    }
+    renderPositions();updatePaintStyle();clearLabels();layoutLabels();return layoutMode;
+  }
+  function setBookMetric(value){
+    if((value!=="direct"&&value!=="total")||metric===value)return;
+    metric=value;groupState.metric=metric;updateBookMetric();
+  }
+  function setBookDepth(value){
+    if(![1,2,3].includes(value)||value===depth)return;
+    depth=value;groupState.depth=depth;
+    rankRows.direct=bookRankRows(nodes,proofScores());
+    updateBookMetric();
+  }
+  function updateBookMetric(){
+    stopOverviewMotion();refreshFeatured();
+    const max=Math.max(1,...selectedScores().values());
+    for(const [id,p] of positions){
+      const g=vertices.get(id),r=bookNodeRadius(score(id),max);
+      p.r=r;initial.get(id).r=r;
+      g.classList.toggle("mg-hub",featured.has(id));g.classList.toggle("mg-featured",featured.has(id));
+      g.setAttribute("data-book-score",String(score(id)));
+      g.style.setProperty("--mg-hit-radius",Math.max(r+4,17)+"px");
+      labelEls.get(id).style.setProperty("--mg-base-label-size",(11+(r-8)*.24)+"px");
+    }
+    renderPositions();bookControls.syncMetric(metric,depth);highlight(selected||pinned);
+  }
   const pair=()=>{
     const [a,b]=[...fingers.values()];
     return a&&b?{px:(a[0]+b[0])/2,py:(a[1]+b[1])/2,d:Math.max(1,Math.hypot(b[0]-a[0],b[1]-a[1]))}:null;
   };
   const activate=(id,readTop=0)=>{
-    pinned=id;highlight(id);
+    if(!alive()||grouped&&!proofIsCurrent())return;
+    centerRevision++;
+    if(book)setBookTab(id);
+    clearBundle();pinned=id;highlight(id);
+    scheduleLabels();
     const rev=reader.rev+1;
-    void reader.show(nodes.find(item=>item.id===id)).then(()=>{
-      if(readTop&&pinned===id&&reader.rev===rev)reader.body.scrollTop=readTop;
+    const shown=byId.get(id);
+    const result=grouped?reader.show(shown):reader.show(shown,resolve,alive);
+    void result.then(()=>{
+      if(alive()&&readTop&&pinned===id&&reader.rev===rev)reader.body.scrollTop=readTop;
     });
   };
   const startPointer=(ev,node)=>{
@@ -1704,33 +3217,48 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     stopOverviewMotion();
     const p=pointer(ev);
     fingers.set(ev.pointerId,p);
-    // Capture on the node (not the entire SVG) so native mouse double-clicks keep their target.
+    // Capture on the HTML hit target so native mouse double-clicks keep their target.
     (vertices.get(node)||pic).setPointerCapture?.(ev.pointerId);
     if(fingers.size>=2){mouseClicks=[];pinch={...pair(),x,y,z};drag=null;return;}
     drag={node,p,base:node?{...positions.get(node)}:{x,y},moved:false,id:ev.pointerId};
   };
-  const resetSelection=()=>{pinned=null;highlight(null);reader.clear();};
+  const resetSelection=()=>{centerRevision++;clearBundle();pinned=null;highlight(null);reader.clear();};
   const focusNode=(id,prior=null)=>{
-    if(hood){if(recenterable(id))request.onCenter(byId.get(id).center);return;}
-    if(focused||!id||!data.nodes.has(id))return;
+    if(grouped||!alive())return;
+    if(hood){
+      if(!recenterable(id))return;
+      const center=byId.get(id).center,rev=++centerRevision,current=()=>alive()&&rev===centerRevision;
+      if(!center.id){request.onCenter(center);return;}
+      void resolve(center.id,current).then(result=>{
+        if(current()&&result?.node)request.onCenter({...center,path:result.node.path});
+      }).catch(e=>{if(current())new Notice(tr("noteViewFail")+(e?.message??String(e)));});
+      return;
+    }
+    if(!id||!byId.has(id)||focused&&(focused.index||focused.root===id))return;
+    if(focused){focused.dispose();focused=null;}
     stopOverviewMotion();
     const oldSelection=prior?prior.selected:pinned;
     const exit=()=>{
       const surface=focused;focused=null;surface?.dispose();
-      focusPane.hidden=true;pane.hidden=false;
+      focusTools.hidden=true;focusPane.hidden=true;pane.hidden=false;
       if(oldSelection!==pinned){
         if(oldSelection&&nodeVisible(oldSelection))activate(oldSelection,prior?.readTop);
         else resetSelection();
       }else highlight(pinned);
       transform();
     };
-    mouseClicks=[];pane.hidden=true;focusPane.hidden=false;
-    focused=new NodeGraphSurface(app,data,id,focusPane,exit,tr(note?"backNote":cross?"backCross":"backPaper"));
-    focused.draw();
+    mouseClicks=[];pane.hidden=true;focusTools.hidden=false;focusPane.hidden=false;canvas.invalidate();
+    focused=new NodeGraphSurface(app,getIndex,id,focusPane,exit,tr(book?"backOverview":note?"backNote":cross?"backCross":"backPaper"),settings,layoutMode);
+    void focused.draw();
   };
-  focusButton=button(controls,tr("focusNode"),()=>focusNode(pinned));
-  focusButton.disabled=true;
+  const fullscreen=createGraphFullscreen(surface,tr,()=>{transform();scheduleLabels();});
+  fullscreen.addButton(controls);fullscreen.addButton(focusTools);
+  if(!grouped){
+    focusButton=button(controls,tr("focusNode"),()=>focusNode(pinned));
+    focusButton.disabled=true;
+  }
   button(controls,"＋",()=>zoom(1.22));button(controls,"−",()=>zoom(1/1.22));
+  layoutSelect(controls,tr,layoutMode,setOverviewLayout,book?"mg-book-layout":"");
   const spacingWrap=controls.createEl("label",{cls:"mg-spacing-control"});
   const spacingLabel=spacingWrap.createSpan({text:tr("spacingLabel",{percent:spacing})});
   const spacingInput=spacingWrap.createEl("input");
@@ -1743,7 +3271,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     clearArrangeUndo();
     const ratio=value/spacing;
     for(const p of positions.values()){p.x=midX+(p.x-midX)*ratio;p.y=midY+(p.y-midY)*ratio;}
-    spacing=value;spacingLabel.textContent=tr("spacingLabel",{percent:spacing});renderPositions();
+    spacing=value;spacingLabel.textContent=tr("spacingLabel",{percent:spacing});renderPositions();scheduleLabels();
   });
   const arrangeTools=controls.createSpan({cls:"mg-arrange-tools"});
   arrangeButton=button(arrangeTools,tr("arrange"),tidy);
@@ -1752,46 +3280,62 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
   undoButton=button(arrangeTools,tr("undoArrange"),undoTidy);
   undoButton.disabled=true;
   undoButton.setAttribute("title",tr("undoArrangeHelp"));
-  button(controls,tr("readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
+  button(arrangeTools,tr("fitView"),fitGraph).setAttribute("title",tr("fitViewHelp"));
+  button(controls,tr(grouped?"basesProofPanel":"readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
   button(controls,tr("resetView"),()=>{
     stopOverviewMotion();clearArrangeUndo();
-    x=0;y=0;z=1;spacing=defaultSpacing;spacingInput.value=String(spacing);spacingLabel.textContent=tr("spacingLabel",{percent:spacing});
-    for(const [id,p] of initial)positions.set(id,{...p});transform();renderPositions();resetSelection();
+    x=0;y=0;z=1;minZoom=.4;spacing=defaultSpacing;spacingInput.value=String(spacing);spacingLabel.textContent=tr("spacingLabel",{percent:spacing});
+    for(const [id,p] of initial)Object.assign(positions.get(id),p);renderPositions();resetSelection();
+    fitGraph();transform();scheduleLabels();
   });
-  const auxButton=button(controls,tr("hideAux"),()=>{
-    stopOverviewMotion();
-    showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
-  });
+  if(!grouped){
+    const auxButton=button(controls,tr("hideAux"),()=>{
+      stopOverviewMotion();
+      showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
+    });
+  }
   button(controls,tr("reread"),async()=>{
+    if(grouped){request.onRefresh();return;}
     if(ctx.isCurrent&&!ctx.isCurrent())return;
     if(ctx.releaseGraph)ctx.releaseGraph();
-    else{stopOverviewMotion();clearArrangeUndo();sizeObserver?.disconnect();reader.dispose();}
+    else release();
     el.empty();
     try { await showGraphOverview(app,el,ctx,request,getIndex,settings); }
     catch(e){if(!ctx.isCurrent||ctx.isCurrent())el.createEl("p",{text:tr(note||hood?"noteViewFail":"overviewError")+e.message,cls:"mg-warning"});}
   });
   const labelButton=button(controls,tr("allLabels"),()=>{
-    allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();
+    allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();clearLabels();layoutLabels();
   });
-  controls.createSpan({text:tr(hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
+  controls.createSpan({text:tr(grouped?"basesHelp":hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
   if(hood&&request.wiki)controls.createSpan({text:tr("neighborhoodWikiHelp")});
   if(capped)graphCol.createEl("p",{text:tr("neighborhoodCapped"),cls:"mg-overview-status"});
   else if(hood&&!links.length)graphCol.createEl("p",{text:tr("neighborhoodEmpty"),cls:"mg-overview-status"});
   const filters=pane.createDiv({cls:"mg-overview-filters"});
   pane.insertBefore(filters,shell);
-  nodeLegend(filters,{
-    available:new Set(kindsById.values()),
-    visible:kind=>!hiddenKinds.has(kind),
-    toggle:kind=>{
-      stopOverviewMotion();clearArrangeUndo();
-      if(hiddenKinds.has(kind))hiddenKinds.delete(kind);else hiddenKinds.add(kind);
-      updateVisibility();
-      if(pinned&&!nodeVisible(pinned))resetSelection();
-      else highlight(selected||pinned);
-    },
-    clear:()=>{stopOverviewMotion();if(hiddenKinds.size)clearArrangeUndo();hiddenKinds.clear();updateVisibility();highlight(selected||pinned);}
-  },settings);
-  relationLegend(filters,cross,settings,true);
+  keywordControl=graphKeywordControl(filters,tr,keywordSettings,applyKeyword);
+  if(!grouped){
+    syncKinds=nodeLegend(filters,{
+      available:new Set(kindsById.values()),
+      visible:kind=>!hiddenKinds.has(kind),
+      toggle:kind=>{
+        stopOverviewMotion();clearArrangeUndo();
+        if(hiddenKinds.has(kind))hiddenKinds.delete(kind);else hiddenKinds.add(kind);
+        updateVisibility();
+        if(pinned&&!baseNodeVisible(pinned))resetSelection();
+        else highlight(selected||pinned);
+      },
+      clear:()=>{stopOverviewMotion();if(hiddenKinds.size)clearArrangeUndo();hiddenKinds.clear();updateVisibility();highlight(selected||pinned);}
+    },settings);
+    relationLegend(filters,cross,settings);
+  }else{
+    const key=filters.createDiv({cls:"mg-relation-legend"});
+    key.createSpan({text:tr("basesProofDirection")});
+  }
+  if(book){
+    bookControls=buildBookControls(controlsMount,filters,tr,bookGroups,rankRows,collapsed,
+      {setMetric:setBookMetric,setDepth:setBookDepth,setGroups:setBookGroups,reveal:revealBook});
+    bookControls.syncMetric(metric,depth);
+  }
   if(cross){
     const groups=graphCol.createDiv({cls:"mg-paper-badges"});
     groups.setAttribute("aria-label",tr("paperGroupAria"));
@@ -1801,10 +3345,23 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
   }
   if(outside.length)pane.createEl("p",{text:tr("outsideTargets",{count:outside.length}),cls:"mg-overview-status"});
   for(const e of links){
-    const l=svg(layer,"line",{class:"mg-overview-edge"+(e.aux?" aux":"")+(e.bridge?" bridge":""),"marker-end":hasRelationArrow(e.kind)?(e.bridge?bridgeMarker:e.aux?auxMarker:solidMarker):"none"});
-    if(e.kind==="wiki")l.style.strokeDasharray="2 5";
-    svg(l,"title",{},e.kind==="wiki"?tr("neighborhoodWiki"):relationshipLabel(e.kind||"proof",settings));
-    const record={e,l};lines.push(record);
+    const record={e};
+    if(grouped){
+      const description=reader.description(e);
+      const target=graphAttrs(layer.createDiv({cls:"mg-bases-edge"}),
+        {tabindex:0,role:"button","aria-label":description,"aria-pressed":false,"data-proof-count":e.pairs.length,title:description});
+      record.width=Math.min(3.4,1.25+Math.log2(e.pairs.length)*.32);
+      record.target=target;bundleTargets.set(e,target);
+      record.badge=graphAttrs(target.createSpan({cls:"mg-bases-edge-count",text:String(e.pairs.length)}),{"aria-hidden":true});
+      target.addEventListener("pointerenter",()=>{bundleHover=record;updatePaintStyle();});
+      target.addEventListener("pointerleave",()=>{if(bundleHover===record){bundleHover=null;updatePaintStyle();}});
+      target.addEventListener("focus",()=>{bundleFocus=record;updatePaintStyle();});
+      target.addEventListener("blur",()=>{if(bundleFocus===record){bundleFocus=null;updatePaintStyle();}});
+      target.addEventListener("pointerdown",ev=>ev.stopPropagation());
+      target.addEventListener("click",()=>openBundle(e));
+      target.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();openBundle(e);}});
+    }
+    lines.push(record);
     for(const id of (e.source===e.target?[e.source]:[e.source,e.target])){
       if(!incident.has(id))incident.set(id,[]);
       incident.get(id).push(record);
@@ -1812,25 +3369,32 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
   }
   for(const records of incident.values())records.sort((a,b)=>Number(a.e.aux)-Number(b.e.aux));
   for(const n of nodes){
-    const g=svg(layer,"g",{class:"mg-overview-node mg-kind-"+n.kind+(featured.includes(n.id)?" mg-hub mg-featured":""),tabindex:0,role:"button","aria-label":n.label,"aria-pressed":false,"data-node-id":n.code,"data-stable-id":n.id});
-    const r=positions.get(n.id).r;
-    const info=nodeKindInfo(n.kind,settings);
-    g.style.setProperty?.("--mg-kind",info.color);
-    svg(g,"title",{},tr("overviewNodeTooltip",{label:n.label+" · "+info.label+
-      (cross?" · "+n.paper:hood?" · "+n.path+(n.subpath||""):""),count:counts.get(n.id)}));
-    svg(g,"circle",{r:Math.max(r+4,17),class:"mg-hit",fill:"transparent","aria-hidden":"true"});
-    svg(g,"circle",{r,"data-incoming":counts.get(n.id),class:"mg-dot"});
-    const label=svg(g,"text",{"text-anchor":"middle",y:r+16},shortGraphText(n.label,14));
+    const title=overviewFullTitle(n);
+    const g=graphAttrs(layer.createDiv({cls:"mg-overview-node mg-kind-"+n.kind+(featured.has(n.id)?" mg-hub mg-featured":"")}),
+      {tabindex:book?-1:0,role:"button","aria-label":title,"aria-pressed":false,"data-node-id":n.code,"data-stable-id":n.id});
+    if(book){g.setAttribute("data-book-group",n.bookGroup);g.setAttribute("data-book-score",String(score(n.id)));}
+    const r=positions.get(n.id).r,info=nodeKindInfo(n.kind,settings);
+    inks.set(n.id,info.color);
+    const tip=grouped?tr("basesGroupSummary",{name:n.label,nodes:n.memberCount,inner:n.innerCount}):
+      tr("overviewNodeTooltip",{label:title+" · "+info.label+(cross?" · "+n.paper:hood?" · "+n.path+(n.subpath||""):""),count:counts.get(n.id)});
+    g.setAttribute("title",book?title+" · "+tr("bookNodeStats",{direct:metrics.direct.get(n.id),total:metrics.total.get(n.id)}):tip);
+    g.setAttribute("data-incoming",String(counts.get(n.id)));
+    g.style.setProperty("--mg-hit-radius",Math.max(r+4,17)+"px");
+    const label=g.createSpan({cls:"mg-overview-label"+(book?" mg-label-offscreen":""),text:caption.get(n.id)});
+    labelEls.set(n.id,label);
+    Object.assign(label.style,{left:"0px",top:(r+16)+"px"});
     label.style.setProperty("--mg-base-label-size",(11+(r-8)*.24)+"px");
     vertices.set(n.id,g);
     g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id,true);});
     g.addEventListener("pointerleave",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(pinned);});
-    g.addEventListener("focus",()=>{if(!dragInk)highlight(n.id);});
+    g.addEventListener("focus",()=>{if(book){setBookTab(n.id);centerBookFocus(n.id,false);}if(!dragInk)highlight(n.id);});
     g.addEventListener("blur",()=>{if(!drag&&!pinch)highlight(pinned);});
     g.addEventListener("keydown",ev=>{
       if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();if(ev.shiftKey)focusNode(n.id);else activate(n.id);}
+      else if(book&&/^Arrow(Up|Down|Left|Right)$/.test(ev.key)){ev.preventDefault();nextBookFocus(n.id,ev.key);}
     });
     g.addEventListener("pointerdown",ev=>{ev.stopPropagation();startPointer(ev,n.id);});
+    g.addEventListener("click",ev=>{if(ev.detail===0&&!drag&&!pinch)activate(n.id);});
   }
   pic.addEventListener("pointerdown",ev=>startPointer(ev,null));
   pic.addEventListener("pointermove",ev=>{
@@ -1840,7 +3404,7 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     if(pinch){
       const now=pair();
       if(now){
-        z=Math.min(4,Math.max(.4,pinch.z*now.d/pinch.d));
+        z=Math.min(4,Math.max(minZoom,pinch.z*now.d/pinch.d));
         x=now.px-(pinch.px-pinch.x)*z/pinch.z;y=now.py-(pinch.py-pinch.y)*z/pinch.z;transform();
       }
       return;
@@ -1859,12 +3423,12 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
   const finish=(ev,commit)=>{
     if(!fingers.has(ev.pointerId))return;
     fingers.delete(ev.pointerId);
-    if(pinch){pinch=fingers.size>=2?{...pair(),x,y,z}:null;drag=null;return;}
+    if(pinch){pinch=fingers.size>=2?{...pair(),x,y,z}:null;drag=null;if(!pinch)scheduleLabels();return;}
     if(!drag||drag.id!==ev.pointerId)return;
     const old=drag;drag=null;
     clearDragMark();
-    if(!commit)motion.stop();
-    else if(old.node&&old.moved)motion.release();
+    if(!commit){motion.stop();if(old.moved)scheduleLabels();}
+    else if(old.moved&&(!old.node||!motion.release()))scheduleLabels();
     if(commit&&old.node&&!old.moved){
       if(ev.pointerType==="mouse"){
         mouseClicks.push({id:old.node,selected:pinned,readTop:reader.body.scrollTop});
@@ -1884,15 +3448,20 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     ev.preventDefault();focusNode(b.id,a);
   });
   pic.addEventListener("wheel",ev=>{ev.preventDefault();const [px,py]=pointer(ev);zoom(Math.exp(Math.max(-.3,Math.min(.3,-ev.deltaY*.002))),px,py);},{passive:false});
-  renderPositions();transform();updateVisibility();highlight(null);
+  renderPositions();updateVisibility();
+  if(groupState.layoutCameras[layoutMode]){({x,y,z,minZoom}=groupState.layoutCameras[layoutMode]);transform();}
+  else{fitGraph();transform();}
+  highlight(null);clearLabels();layoutLabels();
+  const Resize=pic.ownerDocument.defaultView?.ResizeObserver;
+  if(Resize){sizeObserver=new Resize(()=>{transform();scheduleLabels();});sizeObserver.observe(display);}
+  function release(){
+    if(released)return;released=true;centerRevision++;
+    keywordControl?.dispose();fullscreen.dispose();stopOverviewMotion();clearLabels();clearArrangeUndo();sizeObserver?.disconnect();canvas.dispose();
+    reader.dispose();focused?.dispose();focused=null;
+  }
   if(MarkdownRenderChild&&ctx.addChild){
     const child=new MarkdownRenderChild(pane);
-    if(typeof ResizeObserver!=="undefined"){
-      sizeObserver=new ResizeObserver(transform);
-      sizeObserver.observe(display);
-    }
-    child.register(()=>{stopOverviewMotion();clearArrangeUndo();sizeObserver?.disconnect();reader.dispose();focused?.dispose();focused=null;});
-    ctx.addChild(child);
+    child.register(release);ctx.addChild(child);
   }
 }
 
@@ -1966,18 +3535,22 @@ function registerQueryApi(plugin,host){
   plugin.register(()=>{if(host.MathDependencyGraph===api)delete host.MathDependencyGraph;});
 }
 class PaperGraphView extends ItemView{
-  constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.paper="";this.scope="paper";this.sourcePath="";this.center=null;this.history=[];this.wiki=false;this.revision=0;this.renderChild=null;}
+  constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.paper="";this.scope="paper";this.sourcePath="";this.center=null;this.history=[];this.wiki=false;this.revision=0;this.renderChild=null;this.bookScope=null;this.bookState={};this.layoutViews=new Map();}
   getViewType(){return PAPER_VIEW;}
   getDisplayText(){
+    if(this.scope==="book")return graphText(this.plugin.settings,"bookGraph")+" · "+(this.bookScope?.value||"");
     if(this.scope==="note")return graphText(this.plugin.settings,"noteGraph")+" · "+this.sourcePath.split("/").at(-1);
     if(this.scope==="neighborhood")return graphText(this.plugin.settings,"neighborhoodGraph")+" · "+neighborhoodName(this.sourcePath);
     return graphText(this.plugin.settings,"paperGraph")+(this.paper?" · "+this.paper:"");
   }
   getIcon(){return "network";}
-  getState(){return {...super.getState(),paper:this.paper,scope:this.scope,sourcePath:this.sourcePath};}
+  getState(){return {...super.getState(),paper:this.paper,scope:this.scope,sourcePath:this.sourcePath,...(this.scope==="book"?{bookScope:this.bookScope}:{})};}
   async setState(state,result){
     await super.setState(state,result);
-    this.scope=["note","neighborhood","cross"].includes(state?.scope)?state.scope:"paper";
+    this.scope=["note","neighborhood","cross","book"].includes(state?.scope)?state.scope:"paper";
+    const next=this.scope==="book"&&bookScopeValid(state?.bookScope)?state.bookScope:null;
+    if(this.bookScope?.kind!==next?.kind||this.bookScope?.value!==next?.value)this.bookState={};
+    this.bookScope=next;
     this.paper=(this.scope==="paper"||this.scope==="cross")&&typeof state?.paper==="string"&&ID.test(state.paper)?state.paper:"";
     this.sourcePath=typeof state?.sourcePath==="string"?state.sourcePath:"";
     this.center={path:this.sourcePath};this.history=[];this.wiki=false;
@@ -1988,11 +3561,17 @@ class PaperGraphView extends ItemView{
   clearGraphChild(){
     if(this.renderChild){this.removeChild(this.renderChild);this.renderChild=null;}
   }
+  layoutView(key){
+    const state=this.layoutViews.get(key)||{};
+    this.layoutViews.delete(key);this.layoutViews.set(key,state);
+    if(this.layoutViews.size>24)this.layoutViews.delete(this.layoutViews.keys().next().value);
+    return state;
+  }
   async render(){
     const rev=++this.revision,settings=this.plugin.settings,tr=graphTranslator(settings);this.clearGraphChild();this.contentEl.empty();
-    const note=this.scope==="note",hood=this.scope==="neighborhood";
-    if((note||hood)?!this.sourcePath:!this.paper)return;
-    this.contentEl.createEl("h2",{text:hood?tr("neighborhoodGraph")+" · "+this.center.path+(this.center.subpath||"")+(this.center.id?" · "+this.center.id:""):
+    const note=this.scope==="note",hood=this.scope==="neighborhood",book=this.scope==="book";
+    if(book?!this.bookScope:(note||hood)?!this.sourcePath:!this.paper)return;
+    this.contentEl.createEl("h2",{text:book?tr("bookGraph")+" · "+this.bookScope.value:hood?tr("neighborhoodGraph")+" · "+this.center.path+(this.center.subpath||"")+(this.center.id?" · "+this.center.id:""):
       note?tr("noteGraph")+" · "+this.sourcePath:tr("paperGraph")+" · "+this.paper});
     if(hood){
       const tools=this.contentEl.createDiv({cls:"mg-controls"});
@@ -2003,7 +3582,7 @@ class PaperGraphView extends ItemView{
         try{await this.app.workspace.openLinkText(this.center.path+(this.center.subpath||""),this.center.path,true);}
         catch(e){new Notice(tr("readerOpenFail")+(e?.message??String(e)));}
       });
-    }else if(!note){
+    }else if(!note&&!book){
       const scopeToggle=this.contentEl.createDiv({cls:"mg-controls"});
       button(scopeToggle,this.scope==="cross"?tr("viewSingle"):tr("viewCross"),()=>{
         this.scope=this.scope==="cross"?"paper":"cross";void this.render();
@@ -2019,7 +3598,9 @@ class PaperGraphView extends ItemView{
         this.clearGraphChild();this.renderChild=this.addChild(child);
       }
     };
-    const request={scope:this.scope,paper:this.paper,sourcePath:this.sourcePath};
+    const key=JSON.stringify([this.scope,this.paper,this.sourcePath,hood?this.center:null,hood&&this.wiki]);
+    const request={scope:this.scope,paper:this.paper,sourcePath:this.sourcePath,bookScope:this.bookScope,
+      layoutState:book?this.bookState:this.layoutView(key)};
     if(hood)Object.assign(request,{
       center:this.center,wiki:this.wiki,
       localNodes:path=>this.plugin.cache.get(path)?.parsed.nodes,
@@ -2030,8 +3611,8 @@ class PaperGraphView extends ItemView{
         this.history.push(this.center);this.center=target;void this.render();
       }
     });
-    try{await showGraphOverview(this.app,body,ctx,request,()=>this.plugin.getIndex(),settings);}
-    catch(e){if(rev===this.revision)body.createEl("p",{text:tr(note||hood?"noteViewFail":"paperViewFail")+e.message,cls:"mg-warning"});}
+    try{await showGraphOverview(this.app,body,ctx,request,valid=>this.plugin.getLatestIndex(valid),settings);}
+    catch(e){if(rev===this.revision)body.createEl("p",{text:tr(book?"bookScopeFail":note||hood?"noteViewFail":"paperViewFail")+e.message,cls:"mg-warning"});}
   }
 }
 class QuickGraphModal extends Modal{
@@ -2086,7 +3667,7 @@ class QuickGraphModal extends Modal{
         this.clearGraphChild();this.graphChild=child;child.load();
       }
     };
-    try{await showPaperGraph(this.app,body,ctx,"paper: "+choice.id+(scope==="cross"?"\nscope: cross":""),()=>this.plugin.getIndex(),settings);}
+    try{await showPaperGraph(this.app,body,ctx,"paper: "+choice.id+(scope==="cross"?"\nscope: cross":""),valid=>this.plugin.getLatestIndex(valid),settings);}
     catch(e){if(ctx.isCurrent())body.createEl("p",{text:tr("quickDisplayFail")+e.message,cls:"mg-warning"});}
   }
   onClose(){
@@ -2230,10 +3811,10 @@ class GraphRelationNamesModal extends Modal{
   onClose(){this.contentEl.empty();}
 }
 class GraphNodePreviewPicker extends FuzzySuggestModal{
-  constructor(plugin,index,nodes){super(plugin.app);this.index=index;this.nodes=nodes;this.setPlaceholder(graphText(plugin.settings,"chooseNode"));}
+  constructor(plugin,nodes){super(plugin.app);this.plugin=plugin;this.nodes=nodes.map(graphSourceCard);this.setPlaceholder(graphText(plugin.settings,"chooseNode"));}
   getItems(){return this.nodes;}
   getItemText(n){return n.title+" · "+n.id;}
-  onChooseItem(n){new GraphModal(this.app,this.index,n.id).open();}
+  onChooseItem(n){new GraphModal(this.app,valid=>this.plugin.getLatestIndex(valid),n.id,this.plugin.settings).open();}
 }
 // These ranges only guard editor writes; they do not change note indexing.
 function graphAuthorMathRow(row,mode){
@@ -2859,11 +4440,234 @@ async function openGraphNodeTemplate(plugin,editor,ctx){
   if(error){graphAuthorNotice(plugin,error);return;}
   new GraphNodeTemplateModal(plugin,capture,graphTemplateSuggestedId(index,source)).open();
 }
+class BookScopePicker extends FuzzySuggestModal{
+  constructor(plugin,items){
+    super(plugin.app);this.plugin=plugin;this.items=items;this.tr=graphTranslator(plugin.settings);
+    this.setPlaceholder(this.tr("bookChoose"));
+  }
+  getItems(){return this.items;}
+  getItemText(item){return this.tr(item.kind==="folder"?"bookFolder":"bookTag",{name:item.value});}
+  onChooseItem(item){
+    void this.plugin.openBookView(item).catch(e=>new Notice(this.tr("bookScopeFail")+e.message));
+  }
+}
 class PaperPicker extends FuzzySuggestModal{
   constructor(plugin,items,scope){super(plugin.app);this.plugin=plugin;this.items=items;this.scope=scope;this.setPlaceholder(graphText(plugin.settings,"choosePaper"));}
   getItems(){return this.items;}
   getItemText(item){return item.id+graphTranslator(this.plugin.settings)("nodeCountSuffix",{count:item.count});}
   onChooseItem(item){void this.plugin.openPaperView(item.id,item.sourcePath,this.scope).catch(e=>new Notice(graphText(this.plugin.settings,"paperOpenFail")+e.message));}
+}
+function sameBasesScope(a,b){
+  if(!a||a.groups.length!==b.groups.length||a.byPath.size!==b.byPath.size||
+    a.groups.some((name,i)=>name!==b.groups[i]))return false;
+  const previous=a.byPath.entries();
+  for(const [path,group] of b.byPath){
+    const [oldPath,oldGroup]=previous.next().value;
+    if(path!==oldPath||group!==oldGroup)return false;
+  }
+  return true;
+}
+const graphNodeMapIdentities=new WeakMap();
+function graphNodeMapIdentity(nodes){
+  if(!graphNodeMapIdentities.has(nodes))graphNodeMapIdentities.set(nodes,{});
+  return graphNodeMapIdentities.get(nodes);
+}
+function registerMathBasesView(plugin){
+  if(typeof BasesView!=="function"||typeof plugin.registerBasesView!=="function")return null;
+  const mounted=new Set();
+  class MathBasesView extends BasesView{
+    constructor(controller,parent){
+      super(controller);
+      this.root=parent.createDiv({cls:"mg-bases-root"});
+      this.requestRevision=0;this.paintRevision=0;this.readyRevision=-1;this.closed=false;this.timer=null;
+      this.graphChild=null;this.rendered=null;this.force=false;this.layoutState={};
+    }
+    get type(){return BASES_GRAPH_TYPE;}
+    onload(){this.closed=false;mounted.add(this);}
+    onunload(){
+      mounted.delete(this);this.closed=true;this.requestRevision++;this.force=false;
+      clearTimeout(this.timer);this.timer=null;this.clearSurface();
+    }
+    onDataUpdated(){this.schedule();}
+    schedule(force=false){
+      if(this.closed)return;
+      const rev=++this.requestRevision;
+      this.force=this.force||force;
+      clearTimeout(this.timer);
+      this.timer=setTimeout(()=>{this.timer=null;void this.draw(rev);},45);
+    }
+    clearGraph(){
+      if(this.graphChild){this.removeChild(this.graphChild);this.graphChild=null;}
+    }
+    clearSurface(){
+      this.paintRevision++;
+      this.clearGraph();this.root.empty();this.rendered=null;
+    }
+    drawMessage(text,warning=false){
+      this.clearSurface();
+      this.root.createEl("p",{text,cls:warning?"mg-warning":"mg-overview-status"});
+    }
+    mountProjection(rev,scope,projection,settings,identity){
+      this.clearSurface();
+      const paint=this.paintRevision;
+      const isCurrent=()=>!this.closed&&this.paintRevision===paint;
+      this.readyRevision=rev;
+      const ctx={isCurrent,proofIsCurrent:()=>isCurrent()&&this.readyRevision===this.requestRevision,
+        addChild:child=>{if(isCurrent())this.graphChild=this.addChild(child);}};
+      mountGraphOverview(this.app,this.root,ctx,{scope:"bases",layoutState:this.layoutState,onRefresh:()=>this.schedule(true)},valid=>plugin.getLatestIndex(valid),settings,projection);
+      if(isCurrent())this.rendered={scope,identity,settings};
+    }
+    async draw(rev){
+      const current=()=>!this.closed&&rev===this.requestRevision;
+      if(!current())return;
+      const settings=plugin.settings,tr=graphTranslator(settings);
+      try{
+        // Do not retain BasesEntry objects; only their current paths and group labels.
+        const scope=basesScope(this.data,settings);
+        if(!scope.byPath.size){this.drawMessage(tr("basesEmpty"));return;}
+        const generation=plugin.generation;
+        const index=await plugin.getIndex();
+        if(!current())return;
+        if(generation!==plugin.generation||
+            (plugin.snapshotGeneration>=0&&plugin.snapshotGeneration!==generation)){
+          if(!this.rendered)this.drawMessage(tr("basesChanged"));
+          this.schedule();return;
+        }
+        if(plugin.snapshotGeneration<0)throw Error(index.errors[0]||tr("quickReadFail"));
+        const force=this.force;this.force=false;
+        const identity=graphNodeMapIdentity(index.nodes);
+        if(!force&&this.rendered?.identity===identity&&this.rendered?.settings===index.settings&&
+          sameBasesScope(this.rendered.scope,scope)){this.readyRevision=rev;return;}
+        const projection=basesProjection(index,scope,path=>plugin.cache.get(path)?.parsed.nodes,settings);
+        if(!projection.nodes.length){this.drawMessage(tr("basesEmpty"));return;}
+        const sourceLabels=new Map();
+        for(const edge of projection.links)for(const pair of edge.pairs)for(const id of pair)
+          if(!sourceLabels.has(id))sourceLabels.set(id,index.nodes.get(id)?.title||id);
+        this.mountProjection(rev,scope,{...projection,sourceLabels},settings,identity);
+      }catch(e){
+        if(current()){
+          this.force=false;
+          this.drawMessage(tr("basesReadFail")+(e?.message??String(e)),true);
+        }
+      }
+    }
+  }
+  try{
+    const registered=plugin.registerBasesView(BASES_GRAPH_TYPE,{
+      name:graphText(plugin.settings,"basesGraph"),icon:"network",
+      factory:(controller,containerEl)=>new MathBasesView(controller,containerEl)
+    });
+    if(registered)return ()=>{for(const view of mounted)view.schedule();};
+  }catch(e){console.warn("Could not register the optional Math Graph Bases view.",e);}
+  return null;
+}
+
+function proofAffectedPaths(file,oldPath,event,known){
+  const touched=new Set(),isMarkdown=path=>typeof path==="string"&&/\.md$/i.test(path);
+  if(!Array.isArray(file?.children)){
+    if(typeof file?.path==="string"&&(file.extension?.toLowerCase()==="md"||isMarkdown(file.path)))touched.add(file.path);
+    if(event==="rename"&&isMarkdown(oldPath))touched.add(oldPath);
+    return touched;
+  }
+  if(event==="modify")return touched;
+  const prefixes=[file.path,event==="rename"?oldPath:null].filter(p=>p&&typeof p==="string").map(p=>p+"/");
+  if(event==="rename"||event==="delete")for(const path of known.keys()){
+    if(prefixes.some(prefix=>path.startsWith(prefix)))touched.add(path);
+  }
+  // Real Obsidian TFolder delete events may have an emptied children list, so use the known-cache
+  // prefix above as the authoritative fallback. For creates/renames, also include new paths.
+  const stack=[...file.children];
+  while(stack.length){
+    const item=stack.pop();
+    if(Array.isArray(item.children)){for(const child of item.children)stack.push(child);}
+    else if(isMarkdown(item.path)||item.extension?.toLowerCase()==="md")touched.add(item.path);
+  }
+  return touched;
+}
+// Fast launcher: only the current file, metadata, cursor and already available index state.
+function graphLauncherHeadingKey(value){return graphAuthorHeadingKey(graphHeadingDisplay(value||""));}
+function graphLauncherHeading(cache,editor){
+  const line=editor?.getCursor?.()?.line;
+  if(!Number.isInteger(line)||line<0)return null;
+  const headings=cache?.headings||[];
+  let chosen=null,end=Infinity;
+  for(const h of headings){
+    const pos=h.position?.start?.line;
+    if(!Number.isInteger(pos)||typeof h.heading!=="string")continue;
+    if(pos<=line&&(!chosen||pos>chosen.position.start.line))chosen=h;
+    else if(pos>line)end=Math.min(end,pos);
+  }
+  if(!chosen)return null;
+  const key=graphLauncherHeadingKey(chosen.heading);
+  if(!key||headings.filter(h=>typeof h.heading==="string"&&graphLauncherHeadingKey(h.heading)===key).length!==1)return null;
+  const start=chosen.position.start.line;
+  const hasCode=(cache.sections||[]).some(section=>section.type==="code"&&
+    section.position?.start?.line>start&&section.position.start.line<end);
+  return {key,hasCode};
+}
+function graphLauncherContext(plugin,options={}){
+  const ws=plugin.app.workspace,explicit=Object.hasOwn(options,"file");
+  // File-menu contexts never fall back to whichever note happens to be active.
+  const file=explicit?options.file:options.source==="file"?null:ws.getActiveFile();
+  if(file?.extension!=="md"||typeof file.path!=="string"||!file.path)return null;
+  const path=file.path,meta=plugin.app.metadataCache.getFileCache(file)||null;
+  const owner=options.view||(options.source==="file"?null:ws.activeEditor);
+  const editor=owner?.file?.path===path?(options.editor||owner.editor):null;
+  const cursor=graphLauncherHeading(meta,editor);
+  const entry=plugin.cache?.get(path),freshMemo=entry&&file.stat&&entry.mtime===file.stat.mtime&&entry.size===file.stat.size&&!plugin.dirty?.has(path);
+  const snapshot=plugin.snapshotGeneration===plugin.generation?plugin.snapshot:null;
+  const local=freshMemo?(entry.parsed?.nodes||[]).filter(n=>!snapshot||snapshot.nodes.get(n.id)?.path===path):null;
+  const paperId=[meta?.frontmatter?.paper_id,...(local||[]).map(n=>n.paper)].find(v=>typeof v==="string"&&ID.test(v));
+  const book=bookScopeItems(plugin.app,file,meta);
+  return {file,path,cursor,local,paperId,book,snapshot};
+}
+function graphLauncherActions(context){
+  if(!context)return [];
+  const {cursor,local,paperId,book,snapshot}=context,actions=[];
+  let focus=null;
+  if(cursor&&local){
+    const matches=local.filter(n=>graphLauncherHeadingKey(n.heading)===cursor.key);
+    if(matches.length===1)focus=matches[0];
+  }else if(!cursor&&local?.length===1)focus=local[0];
+  if(focus)actions.push({kind:"node",id:focus.id,heading:cursor?.key,
+    title:shortGraphText(focus.title||focus.id,75),label:"graphLauncherNode",icon:"circle-dot"});
+  else if(!local&&cursor?.hasCode)actions.push({kind:"node",heading:cursor.key,label:"graphLauncherCursor",icon:"circle-dot"});
+  if(!local||local.length)actions.push({kind:"note",label:"graphLauncherNote",icon:"file-text"});
+  actions.push({kind:"neighborhood",label:"graphLauncherNeighborhood",icon:"waypoints"});
+  if(paperId){
+    const size=snapshot?.papers.get(paperId)?.size;
+    if(!snapshot||size&&size<=150)actions.push({kind:"paper",paper:paperId,label:"graphLauncherPaper",icon:"network"});
+    if(!snapshot||snapshot.crossByPaper.get(paperId)?.length)actions.push({kind:"cross",paper:paperId,label:"graphLauncherCross",icon:"git-branch"});
+  }
+  if(book.length)actions.push({kind:"book",label:"graphLauncherBook",icon:"layers"});
+  return actions;
+}
+function graphLauncherPosition(event,ribbon){
+  const touch=event?.changedTouches?.[0]||event?.touches?.[0];
+  const target=event?.target?.ownerDocument?event.target:event?.currentTarget||ribbon;
+  const doc=target?.ownerDocument||ribbon?.ownerDocument;
+  const point=touch||event;
+  if(Number.isFinite(point?.clientX)&&Number.isFinite(point?.clientY)&&(point.clientX||point.clientY||point.detail>0||touch))
+    return {position:{x:point.clientX,y:point.clientY},doc};
+  const rect=target?.getBoundingClientRect?.()||ribbon?.getBoundingClientRect?.();
+  return {position:{x:rect?rect.left+rect.width/2:12,y:rect?rect.bottom:12},doc};
+}
+function installGraphFileMenu(plugin, TFile, title) {
+  const workspace = plugin.app.workspace;
+  if (typeof workspace?.on !== "function" || typeof TFile !== "function") return;
+  const isMarkdownFile = file =>
+    file instanceof TFile && file.extension === "md" && typeof file.path === "string" && file.path !== "";
+  let live = true;
+  // Event cleanup prevents future app events; this also disables menu items
+  // already drawn at the time the plugin is unloaded.
+  plugin.register(() => { live = false; });
+  plugin.registerEvent(workspace.on("file-menu", (menu, file) => {
+    if (!live || !isMarkdownFile(file) || typeof menu?.addItem !== "function") return;
+    menu.addItem(item => item.setTitle(title()).setIcon("network").onClick(event => {
+      if (!live || !isMarkdownFile(file)) return;
+      void plugin.openGraphLauncher({ file, event: event ?? null, source: "file" });
+    }));
+  }));
 }
 class MathGraphPrototype extends Plugin {
   async onload() {
@@ -2875,19 +4679,21 @@ class MathGraphPrototype extends Plugin {
     this.snapshotGeneration=-1;
     try{registerQueryApi(this,window);}
     catch(e){new Notice(graphText(this.settings,"apiFail")+e.message);}
-    const invalidate=(file,oldPath)=>{
-      this.generation++;
-      if(file?.path) this.dirty.add(file.path);
-      if(oldPath) this.dirty.add(oldPath);
-    };
-    for(const event of ["create","modify","delete","rename"]){
-      this.registerEvent(this.app.vault.on(event,invalidate));
-    }
     this.wikiBacklinks=null;
+    for(const event of ["create","modify","delete","rename"]){
+      this.registerEvent(this.app.vault.on(event,(file,oldPath)=>{
+        const paths=proofAffectedPaths(file,oldPath,event,this.cache);
+        if(!paths.size)return;
+        for(const path of paths)this.dirty.add(path);
+        if(event==="rename"||event==="delete")this.wikiBacklinks=null;
+        this.generation++;this.notifyBasesGraph?.();
+      }));
+    }
     if(this.app.metadataCache?.on)this.registerEvent(this.app.metadataCache.on("resolved",()=>{this.wikiBacklinks=null;}));
-    for(const event of ["rename","delete"])this.registerEvent(this.app.vault.on(event,()=>{this.wikiBacklinks=null;}));
     this.register(()=>{this.wikiBacklinks=null;});
     this.registerView(PAPER_VIEW,leaf=>new PaperGraphView(leaf,this));
+    this.notifyBasesGraph=registerMathBasesView(this);
+    this.register(()=>{this.notifyBasesGraph=null;});
     this.addSettingTab(new MathGraphSettingsTab(this));
     this.register(()=>this.quickGraph?.close());
     this.authorEpoch=0;
@@ -2898,7 +4704,18 @@ class MathGraphPrototype extends Plugin {
     }
     this.register(()=>{this.authorRequest=null;});
     this.installLocaleCommands();
-    this.localeRibbon=this.addRibbonIcon("network",graphText(this.settings,"ribbon"),()=>this.launchPaper("paper"));
+    this.graphLauncherLive=true;this.graphLauncherMenu=null;
+    this.register(()=>{this.graphLauncherLive=false;this.graphLauncherMenu?.hide();this.graphLauncherMenu=null;});
+    this.localeRibbon=this.addRibbonIcon("network",graphText(this.settings,"ribbon"),event=>this.openGraphLauncher({event,source:"ribbon"}));
+    this.localeRibbon.setAttribute("aria-haspopup","menu");
+    if(!this.localeRibbon.hasAttribute("tabindex"))this.localeRibbon.setAttribute("tabindex","0");
+    if(!this.localeRibbon.hasAttribute("role"))this.localeRibbon.setAttribute("role","button");
+    this.registerDomEvent(this.localeRibbon,"keydown",event=>{
+      if(event.defaultPrevented||event.repeat||graphCompositionKey(event)||(event.key!=="Enter"&&event.key!==" "))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      this.openGraphLauncher({event,source:"ribbon"});
+    },true);
+    installGraphFileMenu(this,TFile,()=>graphText(this.settings,"graphFileMenu"));
     this.registerMarkdownCodeBlockProcessor("math-overview",async(src,el,ctx)=>{
       // Register once before awaiting the index so leaving the note also cancels a pending render.
       let live=true, graph=null, renderCtx=ctx;
@@ -2911,7 +4728,7 @@ class MathGraphPrototype extends Plugin {
           if(live){releaseGraph();graph=owner.addChild(child);}
         }};
       }
-      try { await showPaperGraph(this.app,el,renderCtx,src,()=>this.getIndex(),this.settings); }
+      try { await showPaperGraph(this.app,el,renderCtx,src,valid=>this.getLatestIndex(valid),this.settings); }
       catch(e){if(live)el.createEl("p",{text:graphText(this.settings,"overviewError")+e.message,cls:"mg-warning"});}
     });
     this.registerMarkdownCodeBlockProcessor(TAG,(src,el)=>{
@@ -2921,19 +4738,71 @@ class MathGraphPrototype extends Plugin {
       const b=button(el,graphText(this.settings,"nodeEntry",{id:node.id}),async()=>{
         b.disabled=true;
         try {
-          const index=await this.getIndex();
-          new GraphModal(this.app,index,node.id).open();
+          if(!el.isConnected)return;
+          new GraphModal(this.app,valid=>this.getLatestIndex(valid),node.id,this.settings).open();
         } catch(e) { el.createEl("p",{text:graphText(this.settings,"nodeOpenFail")+e.message,cls:"mg-warning"}); }
         finally { b.disabled=false; }
       });
       b.addClass("mg-entry");
     });
   }
+  openGraphLauncher(options={}){
+    if(!this.graphLauncherLive)return false;
+    const context=graphLauncherContext(this,options);
+    if(!context){
+      if(options.source!=="file")new Notice(graphText(this.settings,"graphLauncherNeedNote"));
+      return false;
+    }
+    const tr=graphTranslator(this.settings),actions=graphLauncherActions(context);
+    // Menu closures keep only the chosen file path, scalar routing hints and folder/tag choices.
+    const captured={file:context.file,path:context.path,book:context.book};
+    const {position,doc}=graphLauncherPosition(options.event,this.localeRibbon);
+    this.graphLauncherMenu?.hide();
+    const menu=new Menu();
+    if(Platform?.isDesktopApp)menu.setUseNativeMenu?.(true);
+    this.graphLauncherMenu=menu;
+    menu.onHide?.(()=>{if(this.graphLauncherMenu===menu)this.graphLauncherMenu=null;});
+    for(const action of actions)menu.addItem(item=>item.setTitle(tr(action.label,{title:action.title||""})).setIcon(action.icon)
+      .onClick(()=>{void this.runGraphLauncherAction(captured,action);}));
+    const show=()=>{
+      if(this.graphLauncherLive&&this.graphLauncherMenu===menu)menu.showAtPosition(position,doc);
+    };
+    // Let the enclosing file menu finish dismissing before opening a second host menu.
+    if(options.source==="file")queueMicrotask(show);else show();
+    return true;
+  }
+  async runGraphLauncherAction(context,action){
+    const {file,path,book}=context;
+    const valid=()=>this.graphLauncherLive&&file.extension==="md"&&file.path===path&&this.app.vault.getAbstractFileByPath(path)===file;
+    if(!valid()){
+      if(this.graphLauncherLive)new Notice(graphText(this.settings,"graphLauncherMissingFile"));
+      return;
+    }
+    try{
+      if(action.kind==="note"||action.kind==="neighborhood"){await this.launchNoteGraph(action.kind,file);return;}
+      if(action.kind==="paper"||action.kind==="cross"){await this.openPaperView(action.paper,path,action.kind);return;}
+      if(action.kind==="book"){this.chooseBookScope(file,book);return;}
+      if(action.kind!=="node")return;
+      const index=await this.getLatestIndex(valid);
+      if(!index||!valid())return;
+      let node=action.id?index.nodes.get(action.id):null;
+      if(node?.path!==path||action.heading&&graphLauncherHeadingKey(node?.heading)!==action.heading)node=null;
+      if(!node&&action.heading){
+        const candidates=(this.cache.get(path)?.parsed.nodes||[]).map(n=>index.nodes.get(n.id)).filter(n=>
+          n?.path===path&&graphLauncherHeadingKey(n.heading)===action.heading);
+        if(candidates.length===1)node=candidates[0];
+      }
+      if(!node){
+        new Notice(graphText(this.settings,"graphLauncherNoNode"));return;
+      }
+      new GraphModal(this.app,current=>this.getLatestIndex(current),node.id,this.settings).open();
+    }catch(e){if(valid())new Notice(graphText(this.settings,"nodeOpenFail")+(e?.message??String(e)));}
+  }
   launchPaper(scope){
     return this.openFromActiveNote(scope).catch(e=>new Notice(graphText(this.settings,scope==="cross"?"openCrossFail":"paperOpenFail")+e.message));
   }
   installLocaleCommands(){
-    const entries=[["open-paper-graph","openPaper","paper"],["open-paper-bridge","openCross","cross"],["open-note-graph","openNote","note"],["open-note-neighborhood","openNeighborhood","neighborhood"]];
+    const entries=[["open-paper-graph","openPaper","paper"],["open-paper-bridge","openCross","cross"],["open-note-graph","openNote","note"],["open-note-neighborhood","openNeighborhood","neighborhood"],["open-whole-group-graph","openBook","book"]];
     if(this.localeCommandsRegistered){
       if(typeof this.removeCommand!=="function")return;
       for(const [id] of entries)this.removeCommand(id);
@@ -2942,7 +4811,7 @@ class MathGraphPrototype extends Plugin {
       this.removeCommand("insert-graph-node-template");
     }
     for(const [id,key,scope] of entries)this.addCommand({id,name:graphText(this.settings,key),callback:()=>void
-      (scope==="note"||scope==="neighborhood"?this.launchNoteGraph(scope):this.launchPaper(scope))});
+      (scope==="book"?this.chooseBookScope():scope==="note"||scope==="neighborhood"?this.launchNoteGraph(scope):this.launchPaper(scope))});
     this.addCommand({id:"add-graph-relationship",name:graphText(this.settings,"addRelationship"),
       editorCallback:(editor,ctx)=>void openGraphAuthoring(this,editor,ctx).catch(e=>
         graphAuthorNotice(this,"authorFailed",{message:e?.message??String(e)}))});
@@ -2965,8 +4834,8 @@ class MathGraphPrototype extends Plugin {
     if(here.some(n=>n.paper)){this.openQuickGraph();return;}
     const choices=here.length?here:all;
     if(!choices.length){new Notice(graphText(this.settings,"noIndexedNodes"));return;}
-    if(choices.length===1){new GraphModal(this.app,index,choices[0].id).open();return;}
-    new GraphNodePreviewPicker(this,index,choices).open();
+    if(choices.length===1){new GraphModal(this.app,valid=>this.getLatestIndex(valid),choices[0].id,this.settings).open();return;}
+    new GraphNodePreviewPicker(this,choices).open();
   }
   updateGraphSettings(change){
     const previous=this.settingsWrite||Promise.resolve();
@@ -3008,8 +4877,8 @@ class MathGraphPrototype extends Plugin {
     }
     return this.wikiBacklinks.byTarget.get(path)||[];
   }
-  async launchNoteGraph(scope="note"){
-    const ws=this.app.workspace,file=ws.getActiveFile();
+  async launchNoteGraph(scope="note",file=this.app.workspace.getActiveFile()){
+    const ws=this.app.workspace;
     if(file?.extension!=="md"){new Notice(graphText(this.settings,"openNoteFirst"));return;}
     const sourcePath=file.path;
     try{
@@ -3040,6 +4909,21 @@ class MathGraphPrototype extends Plugin {
     if(!choices.length){new Notice(graphText(this.settings,"noPaperIdsPicker"));return;}
     new PaperPicker(this,choices,scope).open();
   }
+  chooseBookScope(file=this.app.workspace.getActiveFile(),items=bookScopeItems(this.app,file)){
+    if(!items.length){new Notice(graphText(this.settings,"bookNeedNote"));return;}
+    new BookScopePicker(this,items).open();
+  }
+  async openBookView(bookScope){
+    if(!bookScopeValid(bookScope))return;
+    const ws=this.app.workspace;
+    let leaf=ws.getLeavesOfType(PAPER_VIEW).find(l=>{
+      const state=l.getViewState()?.state;
+      return state?.scope==="book"&&state.bookScope?.kind===bookScope.kind&&state.bookScope?.value===bookScope.value;
+    });
+    if(!leaf)leaf=ws.getLeaf("tab");
+    await leaf.setViewState({type:PAPER_VIEW,active:true,state:{scope:"book",bookScope}});
+    await ws.revealLeaf(leaf);
+  }
   async openPaperView(paper,sourcePath,scope="paper"){
     const ws=this.app.workspace;
     let leaf=ws.getLeavesOfType(PAPER_VIEW).find(l=>l.getViewState()?.state?.paper===paper);
@@ -3053,6 +4937,16 @@ class MathGraphPrototype extends Plugin {
     this.inflight=this.refresh();
     try { return await this.inflight; }
     finally { this.inflight=null; }
+  }
+  async getLatestIndex(isCurrent=()=>true){
+    // A read begun before a vault change can finish last; never resolve navigation from that snapshot.
+    for(let count=0;count<5&&isCurrent();count++){
+      const index=await this.getIndex();
+      if(!isCurrent())return null;
+      if(this.snapshot===index&&this.snapshotAttemptGeneration===this.generation)return index;
+    }
+    if(!isCurrent())return null;
+    throw Error(graphText(this.settings,"quickReadFail"));
   }
   async refresh(){
     const generation=this.generation, dirty=this.dirty, settings=this.settings;
@@ -3085,14 +4979,15 @@ class MathGraphPrototype extends Plugin {
     await Promise.all(Array.from({length:Math.min(8,changed.length)},()=>worker()));
     const updated=updates&&!errors.length&&this.generation===generation&&this.snapshot===previous ?
       updateIndexMetadata(previous,updates) : null;
-    const index=updated??makeIndex(this.cache.values(),settings,true);
+    const same=previous&&!previous.errors.length&&this.snapshotGeneration>=0&&!removed&&!changed.length;
+    const index=updated??(same?previous:makeIndex(this.cache.values(),settings,true));
     if(errors.length)index.errors.push(...errors);
     index.settings=this.settings;
-    this.snapshot=index;
+    this.snapshot=index;this.snapshotAttemptGeneration=generation;
     this.snapshotGeneration=errors.length ? -1 : generation;
     return index;
   }
 }
 module.exports=MathGraphPrototype;
-module.exports.logic={parseFields,scan,makeIndex,subgraph,readPaperId,overviewFromIndex,overviewAcrossPapers,connections,proofSection,queryGraph,registerQueryApi,nodeKind,directCounts,graphRadius,graphLayout,normalizeGraphSettings,applyMathPreset,relationshipLabel};
+module.exports.logic={parseFields,scan,makeIndex,subgraph,readPaperId,overviewFromIndex,overviewAcrossPapers,connections,proofSection,queryGraph,registerQueryApi,nodeKind,directCounts,graphRadius,graphLayout,normalizeGraphSettings,applyMathPreset,relationshipLabel,basesScope,basesProjection,registerMathBasesView,bookProjection,bookRankRows,bookGraphLayout,bookScopeItems,bookProofReach,proofAffectedPaths,organicBookLayout,overviewLayoutProjection,organicLocalGeometry,graphKeywordEntries,graphKeywordMatches,graphKeywordMembership,graphLauncherContext,graphLauncherActions,graphLauncherPosition,installGraphFileMenu};
 
