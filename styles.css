@@ -60,6 +60,11 @@
 
 /* Canvas pixels and the semantic HTML overlay occupy the same CSS viewport. */
 .mg-overview-stage,.mg-local-stage{position:relative}
+.mg-graph>.mg-local-stage{overflow:hidden;overflow:clip}
+.mg-focus-zoom{align-items:center;margin:4px 0}
+.mg-focus-zoom button{min-inline-size:2.25rem}
+.mg-focus-zoom button:nth-child(2){min-inline-size:3.9rem;font-variant-numeric:tabular-nums}
+@media (pointer:coarse){.mg-focus-zoom button{min-inline-size:44px}}
 .mg-graph.mg-graph-pan-ready>.mg-local-stage{cursor:grab}
 .mg-graph.mg-graph-pan-active>.mg-local-stage{cursor:grabbing;user-select:none}
 .mg-render-canvas{display:block;position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}

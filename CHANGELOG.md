@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Zoom the focused node graph from 75% to 200% using the on-screen controls. Select the percentage to reset to 100%. Returning from another node restores its zoom and scroll position.
+
+### Performance
+
+- Style overview edges at most once per animation frame, rather than for every hover event. Identical highlight states reuse the current styling.
+- Read known, modified Markdown files directly. Creates, renames, deletes, uncertain changes, and periodic reconciliation still check the file inventory.
+- Reuse the whole-group view’s initial layout when rereading the same graph. Membership or proof changes invalidate the cached layout, and closing the view releases it.
+
 ## 0.7.22
 
 ### Fixed

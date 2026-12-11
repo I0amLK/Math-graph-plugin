@@ -85,6 +85,10 @@ const GRAPH_MESSAGES=Object.freeze({
   previousDependencies:["上一批依赖","Previous dependencies"],
   nextDependencies:["下一批依赖","Next dependencies"],
   focusHeader:["节点关系：{title}","Node graph: {title}"],
+  focusZoom:["图谱缩放","Graph zoom"],
+  focusZoomOut:["缩小图谱","Zoom graph out"],
+  focusZoomIn:["放大图谱","Zoom graph in"],
+  focusZoomReset:["恢复原始大小（当前 {percent}%）","Reset graph zoom (currently {percent}%)"],
   localSummary:["{nodes} 个节点，{edges} 条边。{relations}实线由节点指向其依赖，虚线不参与依赖遍历。","Nodes: {nodes}. Edges: {edges}. {relations}Solid edges point to dependencies. Dashed edges are not traversed."],
   relationsSummary:["关系：{names}。","Connections: {names}. "],
   depthSuffix:[" · 第 {depth} 层"," · Level {depth}"],
@@ -1010,7 +1014,9 @@ function organicLocalGeometry(graph,available,settings){
   // Keep the HTML cards at normal reading size rather than squeezing them on phones.
   return {narrow:false,w,h,width,height,positions,captions:[],root};
 }
-function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview") {
+const FOCUS_ZOOM_STEPS=Object.freeze([75,90,100,125,150,175,200]);
+const FOCUS_ZOOM_DEFAULT=2;
+function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null) {
   const settings=index.settings,tr=graphTranslator(settings);
   const available=Math.round(container.clientWidth||container.getBoundingClientRect().width||600);
   const organic=layoutMode==="overview";
@@ -1018,7 +1024,13 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   const holder=container.createDiv({cls:"mg-graph"+(narrow?" mg-graph-vertical":"")});
   holder.setAttribute("data-graph-layout",layoutMode);
   const stage=graphAttrs(holder.createDiv({cls:"mg-local-stage"}),{role:"group","aria-label":tr("diagramAria",{label:relationshipLabel("proof",settings)})});
-  stage.style.width=narrow?"100%":width+"px";
+  let zoom=Number.isInteger(camera?.zoom)&&FOCUS_ZOOM_STEPS[camera.zoom]?camera.zoom:FOCUS_ZOOM_DEFAULT;
+  const worldScale=()=>stage.clientWidth/width;
+  const applyZoomSize=()=>{
+    const percent=FOCUS_ZOOM_STEPS[zoom];
+    stage.style.width=narrow?percent+"%":(width*percent/100)+"px";
+  };
+  applyZoomSize();
   stage.style.aspectRatio=width+" / "+height;
   // Mouse dragging the diagram background drives the same camera as native scrolling.
   // Leave node cards, touch gestures, wheel events and actual scrollbar grabs alone.
@@ -1084,7 +1096,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   const painter={selected,dispose:null,invalidate:null,curves};
   const cards=new Map();
   const canvas=createGraphCanvas(stage,()=>{
-    const scale=(stage.clientWidth||width)/width;
+    const scale=worldScale()||1;
     layer.style.transform="scale("+scale+")";
     const x=holder.scrollLeft,y=holder.scrollTop;
     const vw=Math.min(stage.clientWidth,holder.clientWidth),vh=Math.min(stage.clientHeight,holder.clientHeight);
@@ -1136,6 +1148,24 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   updatePanReady();
   holder.addEventListener("scroll",canvas.invalidate,{passive:true});
   painter.invalidate=canvas.invalidate;
+  painter.zoomLevel=()=>zoom;
+  painter.zoomTo=level=>{
+    const next=Math.max(0,Math.min(FOCUS_ZOOM_STEPS.length-1,level));
+    if(!Number.isInteger(next)||next===zoom)return;
+    const midX=()=>Math.min(holder.clientWidth,stage.clientWidth)/2;
+    const midY=()=>Math.min(holder.clientHeight,stage.clientHeight)/2;
+    const oldScale=worldScale(),cx=holder.scrollLeft+midX(),cy=holder.scrollTop+midY();
+    finishPan();
+    zoom=next;
+    applyZoomSize();
+    const newScale=worldScale();
+    if(oldScale>0&&newScale>0){
+      const ratio=newScale/oldScale;
+      holder.scrollLeft=cx*ratio-midX();
+      holder.scrollTop=cy*ratio-midY();
+    }
+    updatePanReady();canvas.invalidate();
+  };
   painter.filter=result=>{
     painter.curves=result?curves.filter(e=>result.visible.has(e.a)&&result.visible.has(e.b)):curves;
     for(const [id,card] of cards){
@@ -1158,7 +1188,8 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   };
   diagramPainters.set(holder,painter);
   selectDiagram(holder,selected);
-  if(!narrow&&holder.clientWidth&&positions.has(root)){
+  if(camera){holder.scrollLeft=camera.left;holder.scrollTop=camera.top;}
+  else if(!narrow&&holder.clientWidth&&positions.has(root)){
     const p=positions.get(root);
     holder.scrollLeft=Math.max(0,p.x+(w-holder.clientWidth)/2);
     if(organic)holder.scrollTop=Math.max(0,p.y+(h-holder.clientHeight)/2);
@@ -1426,7 +1457,8 @@ class NodeGraphSurface {
   rememberDiagram(){
     if(!this.diagramKey||!this.holder)return;
     this.diagramCameras.delete(this.diagramKey);
-    this.diagramCameras.set(this.diagramKey,{left:this.holder.scrollLeft,top:this.holder.scrollTop});
+    this.diagramCameras.set(this.diagramKey,{left:this.holder.scrollLeft,top:this.holder.scrollTop,
+      zoom:diagramPainters.get(this.holder)?.zoomLevel()??FOCUS_ZOOM_DEFAULT});
     if(this.diagramCameras.size>48)this.diagramCameras.delete(this.diagramCameras.keys().next().value);
   }
   isCurrent(rev){return !this.closed&&this.revision===rev;}
@@ -1514,13 +1546,33 @@ class NodeGraphSurface {
         result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
         this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
       };
+      const zoomTools=graphAttrs(graphCol.createDiv({cls:"mg-controls mg-focus-zoom"}),{role:"group","aria-label":tr("focusZoom")});
+      graphCol.insertBefore(zoomTools,canvas);
+      const getPainter=()=>diagramPainters.get(this.holder);
+      const adjustZoom=offset=>{
+        const p=getPainter();
+        if(!alive()||!p)return;
+        p.zoomTo(offset?p.zoomLevel()+offset:FOCUS_ZOOM_DEFAULT);
+        syncZoom();
+      };
+      const zoomOut=graphAttrs(button(zoomTools,"−",()=>adjustZoom(-1)),{"aria-label":tr("focusZoomOut"),title:tr("focusZoomOut")});
+      const zoomReset=button(zoomTools,"100%",()=>adjustZoom(0));
+      const zoomIn=graphAttrs(button(zoomTools,"+",()=>adjustZoom(1)),{"aria-label":tr("focusZoomIn"),title:tr("focusZoomIn")});
+      const syncZoom=()=>{
+        const zoom=getPainter()?.zoomLevel()??FOCUS_ZOOM_DEFAULT,percent=FOCUS_ZOOM_STEPS[zoom];
+        const label=tr("focusZoomReset",{percent});
+        zoomOut.disabled=zoom===0;zoomIn.disabled=zoom===FOCUS_ZOOM_STEPS.length-1;
+        zoomReset.textContent=percent+"%";graphAttrs(zoomReset,{"aria-label":label,title:label});
+      };
+      let restoringCamera=restore;
       const mountDiagram=()=>{
         this.rememberDiagram();disposeDiagram(this.holder);canvas.empty();
         this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
-        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode);
-        const prior=this.diagramCameras.get(this.diagramKey);
-        if(prior){this.holder.scrollLeft=prior.left;this.holder.scrollTop=prior.top;}
-        if(result)diagramPainters.get(this.holder)?.filter(result);
+        const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
+        restoringCamera=null;
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior);
+        if(result)getPainter()?.filter(result);
+        syncZoom();
       };
       layoutSelect(controls,tr,this.layoutMode,value=>{
         if(alive()&&value!==this.layoutMode&&(value==="overview"||value==="proof")){
@@ -1572,16 +1624,14 @@ class NodeGraphSurface {
       const ul=details.createEl("ul");
       for(const err of this.index.errors) ul.createEl("li",{text:err});
     }
-    if(restore){
-      if(this.holder){this.holder.scrollLeft=restore.left;this.holder.scrollTop=restore.top;}
-      this.contentEl.scrollTop=restore.hostTop;
-    }
+    if(restore)this.contentEl.scrollTop=restore.hostTop;
   }
   focusNode(id,fromDouble=false){
     if(this.closed||id===this.root||!this.index?.nodes.has(id))return;
     const prior=fromDouble&&this.clickOrigin?.id===id?this.clickOrigin:null;
     const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?.selected??this.selected,
-      left:this.holder?.scrollLeft??0,top:this.holder?.scrollTop??0,hostTop:this.contentEl.scrollTop,
+      left:this.holder?.scrollLeft??0,top:this.holder?.scrollTop??0,
+      zoom:diagramPainters.get(this.holder)?.zoomLevel()??FOCUS_ZOOM_DEFAULT,hostTop:this.contentEl.scrollTop,
       readTop:prior?.readTop??this.reader?.body.scrollTop??0};
     this.previous.push(prev);
     if(this.previous.length>MAX_FOCUS_HISTORY)this.previous.shift();
@@ -2753,6 +2803,16 @@ function createGraphFullscreen(host,tr,onResize){
   }};
   return controller;
 }
+function bookLayoutSeedCache(projection,memo){
+  if(!memo)return new Map();
+  // Match every layout input by value without retaining the projection, notes or index.
+  const {nodes,links,bookGroups,metrics}=projection;
+  const key=JSON.stringify([bookGroups.map(g=>g.key),nodes.map(n=>[n.id,n.group,metrics.direct.get(n.id)]),
+    links.map(e=>[e.source,e.target,!!e.aux])]);
+  if(key.length>512000){memo.key=null;memo.seeds.clear();return new Map();}
+  if(memo.key!==key){memo.key=key;memo.seeds.clear();}
+  return memo.seeds;
+}
 function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const {scope}=request,note=scope==="note",cross=scope==="cross",hood=scope==="neighborhood",grouped=scope==="bases",book=scope==="book";
   const tr=graphTranslator(settings);
@@ -2774,7 +2834,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const selectedScores=()=>metric==="total"?metrics.total:proofScores();
   const score=id=>(book?selectedScores():counts).get(id);
   let layoutMode=groupState?.layoutMode==="proof"?"proof":"overview";
-  const layoutSeeds=new Map(),layoutDrafts=new Map();
+  const layoutSeeds=book?bookLayoutSeedCache(projection,request.bookLayoutMemo):new Map(),layoutDrafts=new Map();
   groupState.layoutCameras??={};
   groupState.layoutMode=layoutMode;
   const layoutProjection=book?projection:overviewLayoutProjection(scope,nodes,links,counts);
@@ -2859,13 +2919,21 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   let x=0,y=0,z=1,minZoom=.4,drag=null,pinch=null,dragInk=null,showAux=true,selected=null,pinned=null,allLabels=false,sizeObserver=null;
   let activeEdges=new Set(),nearNodes=new Set(),hoverLocalInk=false,bundleHover=null,bundleFocus=null;
   const inks=new Map(),paintScene={nodes:[],batches:[],inks,selected:null,pinned:null,dragInk:null,nearNodes};
-  let visibleScene={nodes:[],edges:[]};
+  let visibleScene={nodes:[],edges:[]},paintInk=null;
+  const samePaintInk=()=>paintInk&&paintInk.scene===visibleScene&&paintInk.selected===selected&&
+    paintInk.pinned===pinned&&paintInk.drag===dragInk&&paintInk.hover===hoverLocalInk&&paintInk.layout===layoutMode&&
+    paintInk.bundleHover===bundleHover&&paintInk.bundleFocus===bundleFocus&&paintInk.selectedBundle===selectedBundle;
   function updatePaintStyle(){
+    if(!released&&!samePaintInk())canvas.invalidate();
+  }
+  function syncPaintStyle(){
+    if(samePaintInk())return;
+    // Hover can change several times in one frame. Style only the state Canvas will actually draw.
+    paintInk={scene:visibleScene,selected,pinned,drag:dragInk,hover:hoverLocalInk,layout:layoutMode,bundleHover,bundleFocus,selectedBundle};
     paintScene.selected=selected;paintScene.pinned=pinned;paintScene.dragInk=dragInk;paintScene.nearNodes=nearNodes;
     paintScene.batches=overviewStyleBatches(visibleScene.edges,{
       selected,activeEdges,hoverLocalInk,dragInk,soft:layoutMode==="overview",bundleHot:rec=>rec===bundleHover||rec===bundleFocus||rec.e===selectedBundle
     });
-    canvas.invalidate();
   }
   const canvas=createGraphCanvas(pic,()=>{
     if(pane.hidden||!alive())return null;
@@ -2873,7 +2941,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     if(width<1||height<1)return null;
     const scale=Math.min(width/GRAPH_WIDTH,height/GRAPH_HEIGHT);
     return {width,height,x:(width-GRAPH_WIDTH*scale)/2+x*scale,y:(height-GRAPH_HEIGHT*scale)/2+y*scale,scale:scale*z};
-  },(ctx,colors,viewport)=>paintOverview(ctx,colors,viewport,paintScene));
+  },(ctx,colors,viewport)=>{syncPaintStyle();paintOverview(ctx,colors,viewport,paintScene);});
   const fingers=new Map();
   let pixelScale=1,letterX=0,letterY=0,bookControls=null,bookTabId=null,syncKinds=null;
   const labelEls=new Map(),caption=overviewCaptionMap(nodes),widthCache=new Map(),labelGeometry=new Map();
@@ -3040,7 +3108,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     for(const [id,p] of previous)Object.assign(positions.get(id),p);
     clearArrangeUndo();renderPositions(previous.keys());scheduleLabels();
   }
-  let visibleNodes=0,visibleEdges=0,lastPinned=null;
+  let visibleNodes=0,visibleEdges=0,lastPinned=null,inspectedScene=null,prerequisites=0;
   function updateVisibility(){
     keyword=graphKeywordMembership(allKeywordMatches,baseNodeVisible,keywordNeighbors,keywordSettings.context,foldedNode);
     paintScene.keyword=keyword;keywordControl?.setResult(keyword);
@@ -3073,17 +3141,22 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       if(selected)vertices.get(selected)?.classList.remove("mg-inspected");
       if(id)vertices.get(id)?.classList.add("mg-inspected");
     }
+    const changed=selected!==id||inspectedScene!==visibleScene;
     selected=id;
-    const near=new Set(id?[id]:[]),hot=new Set();let prerequisites=0;
-    for(const record of id?incident.get(id)||[]:[]){
-      const {e}=record;
-      if(!edgeVisible(e))continue;
-      hot.add(record);near.add(e.source);near.add(e.target);if(!e.aux&&e.source===id)prerequisites++;
+    if(changed){
+      inspectedScene=visibleScene;prerequisites=0;
+      const near=new Set(id?[id]:[]),hot=new Set();
+      for(const record of id?incident.get(id)||[]:[]){
+        const {e}=record;
+        if(!edgeVisible(e))continue;
+        hot.add(record);near.add(e.source);near.add(e.target);if(!e.aux&&e.source===id)prerequisites++;
+      }
+      activeEdges=hot;
+      for(const node of nearNodes)if(!near.has(node))vertices.get(node)?.classList.remove("mg-near");
+      for(const node of near)if(!nearNodes.has(node))vertices.get(node)?.classList.add("mg-near");
+      nearNodes=near;
     }
-    activeEdges=hot;
-    for(const node of nearNodes)if(!near.has(node))vertices.get(node)?.classList.remove("mg-near");
-    for(const node of near)if(!nearNodes.has(node))vertices.get(node)?.classList.add("mg-near");
-    nearNodes=near;updatePaintStyle();
+    updatePaintStyle();
     if(lastPinned!==pinned){
       if(lastPinned)vertices.get(lastPinned)?.setAttribute("aria-pressed","false");
       if(pinned)vertices.get(pinned)?.setAttribute("aria-pressed","true");
@@ -3091,9 +3164,9 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     }
     if(focusButton)focusButton.disabled=!pinned||!nodeVisible(pinned)||(hood&&!recenterable(pinned));
     if(arrangeButton)arrangeButton.disabled=visibleNodes<2;
-    if(bridgeDetail){
+    if(bridgeDetail&&changed){
       bridgeDetail.empty();
-      const visibleLinks=[...hot].filter(({e})=>hood||e.bridge);
+      const visibleLinks=[...activeEdges].filter(({e})=>hood||e.bridge);
       if(visibleLinks.length){
         const list=bridgeDetail.createEl("ul");
         for(const {e} of visibleLinks){
@@ -3579,7 +3652,11 @@ function registerQueryApi(plugin,host){
   plugin.register(()=>{if(host.MathDependencyGraph===api)delete host.MathDependencyGraph;});
 }
 class PaperGraphView extends ItemView{
-  constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.paper="";this.scope="paper";this.sourcePath="";this.center=null;this.history=[];this.wiki=false;this.revision=0;this.renderChild=null;this.bookScope=null;this.bookState={};this.layoutViews=new Map();}
+  constructor(leaf,plugin){
+    super(leaf);this.plugin=plugin;this.paper="";this.scope="paper";this.sourcePath="";this.center=null;this.history=[];
+    this.wiki=false;this.revision=0;this.renderChild=null;this.bookScope=null;this.bookState={};this.layoutViews=new Map();
+    this.bookLayoutMemo={key:null,seeds:new Map()};
+  }
   getViewType(){return PAPER_VIEW;}
   getDisplayText(){
     if(this.scope==="book")return graphText(this.plugin.settings,"bookGraph")+" · "+(this.bookScope?.value||"");
@@ -3593,7 +3670,7 @@ class PaperGraphView extends ItemView{
     await super.setState(state,result);
     this.scope=["note","neighborhood","cross","book"].includes(state?.scope)?state.scope:"paper";
     const next=this.scope==="book"&&bookScopeValid(state?.bookScope)?state.bookScope:null;
-    if(this.bookScope?.kind!==next?.kind||this.bookScope?.value!==next?.value)this.bookState={};
+    if(this.bookScope?.kind!==next?.kind||this.bookScope?.value!==next?.value){this.bookState={};this.clearBookLayoutMemo();}
     this.bookScope=next;
     this.paper=(this.scope==="paper"||this.scope==="cross")&&typeof state?.paper==="string"&&ID.test(state.paper)?state.paper:"";
     this.sourcePath=typeof state?.sourcePath==="string"?state.sourcePath:"";
@@ -3601,7 +3678,8 @@ class PaperGraphView extends ItemView{
     await this.render();
   }
   async onOpen(){await this.render();}
-  async onClose(){this.revision++;this.clearGraphChild();this.contentEl.empty();}
+  async onClose(){this.revision++;this.clearGraphChild();this.clearBookLayoutMemo();this.contentEl.empty();}
+  clearBookLayoutMemo(){this.bookLayoutMemo.key=null;this.bookLayoutMemo.seeds.clear();}
   clearGraphChild(){
     if(this.renderChild){this.removeChild(this.renderChild);this.renderChild=null;}
   }
@@ -3644,7 +3722,7 @@ class PaperGraphView extends ItemView{
     };
     const key=JSON.stringify([this.scope,this.paper,this.sourcePath,hood?this.center:null,hood&&this.wiki]);
     const request={scope:this.scope,paper:this.paper,sourcePath:this.sourcePath,bookScope:this.bookScope,
-      layoutState:book?this.bookState:this.layoutView(key)};
+      bookLayoutMemo:book?this.bookLayoutMemo:null,layoutState:book?this.bookState:this.layoutView(key)};
     if(hood)Object.assign(request,{
       center:this.center,wiki:this.wiki,
       localNodes:path=>this.plugin.cache.get(path)?.parsed.nodes,
@@ -4719,6 +4797,8 @@ class MathGraphPrototype extends Plugin {
     catch{this.settings=normalizeGraphSettings();new Notice(graphText(this.settings,"settingsReadFail"));}
     this.cache=new Map();
     this.dirty=new Set();
+    this.indexInventoryDirty=true;
+    this.indexInventoryAt=0;
     this.generation=0;
     this.snapshotGeneration=-1;
     try{registerQueryApi(this,window);}
@@ -4729,6 +4809,7 @@ class MathGraphPrototype extends Plugin {
         const paths=proofAffectedPaths(file,oldPath,event,this.cache);
         if(!paths.size)return;
         for(const path of paths)this.dirty.add(path);
+        if(event!=="modify")this.indexInventoryDirty=true;
         if(event==="rename"||event==="delete")this.wikiBacklinks=null;
         this.generation++;this.notifyBasesGraph?.();
       }));
@@ -4891,6 +4972,7 @@ class MathGraphPrototype extends Plugin {
       this.settings=next;
       if(this.snapshot)this.snapshot.settings=next;
       if(languageChanged){
+        this.indexInventoryDirty=true;
         this.generation++;
         this.installLocaleCommands();
         const title=graphText(next,"ribbon");
@@ -4994,18 +5076,35 @@ class MathGraphPrototype extends Plugin {
   }
   async refresh(){
     const generation=this.generation, dirty=this.dirty, settings=this.settings;
-    this.dirty=new Set();
-    const files=this.app.vault.getMarkdownFiles(), active=new Set(files.map(f=>f.path)), errors=[];
-    const previous=this.snapshot;
-    let removed=false;
-    for(const path of this.cache.keys()) if(!active.has(path)){this.cache.delete(path);removed=true;}
-    const changed=files.filter(f=>{
-      const old=this.cache.get(f.path);
-      return !old||dirty.has(f.path)||old.mtime!==f.stat?.mtime||old.size!==f.stat?.size
-        ||(old.parsed.errors.length>0&&old.errorLanguage!==settings.language);
-    });
-    const updates=previous&&this.snapshotGeneration>=0&&!removed&&!previous.errors.length&&!previous.duplicates.size&&
-      active.size===files.length&&changed.length>0&&changed.length<=32 ? [] : null;
+    const needsInventory=this.indexInventoryDirty!==false;
+    // Changes arriving while readers await belong to the next generation.
+    this.dirty=new Set();this.indexInventoryDirty=false;
+    const vault=this.app.vault,previous=this.snapshot,errors=[];
+    const clean=!!previous&&this.snapshotGeneration>=0&&!previous.errors.length&&!previous.duplicates.size;
+    const now=Date.now(),inventoryAge=now-this.indexInventoryAt;
+    let removed=false,unique=true,changed=null;
+    // Reconcile on the next invalidated query after the grace period, not via an idle timer.
+    if(!needsInventory&&clean&&dirty.size>0&&dirty.size<=32&&inventoryAge>=0&&inventoryAge<60000&&
+      typeof vault.getAbstractFileByPath==="function"){
+      const known=[];
+      for(const path of dirty){
+        const file=vault.getAbstractFileByPath(path);
+        if(!this.cache.has(path)||file?.path!==path||file.extension?.toLowerCase()!=="md"||!file.stat)break;
+        known.push(file);
+      }
+      if(known.length===dirty.size)changed=known;
+    }
+    if(!changed){
+      const files=vault.getMarkdownFiles(),active=new Set(files.map(f=>f.path));
+      this.indexInventoryAt=now;unique=active.size===files.length;
+      for(const path of this.cache.keys())if(!active.has(path)){this.cache.delete(path);removed=true;}
+      changed=files.filter(f=>{
+        const old=this.cache.get(f.path);
+        return !old||dirty.has(f.path)||old.mtime!==f.stat?.mtime||old.size!==f.stat?.size
+          ||(old.parsed.errors.length>0&&old.errorLanguage!==settings.language);
+      });
+    }
+    const updates=clean&&!removed&&unique&&changed.length>0&&changed.length<=32 ? [] : null;
     let offset=0;
     const worker=async()=>{
       while(offset<changed.length){
