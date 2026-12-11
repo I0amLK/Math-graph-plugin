@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.22
+
+### Fixed
+
+- Pan the focused node graph by dragging its empty background with the mouse. Node clicks, touch gestures, and scrollbars are unchanged.
+
 ## 0.7.21
 
 ### Added
