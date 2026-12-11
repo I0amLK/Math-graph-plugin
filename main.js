@@ -1020,6 +1020,42 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   const stage=graphAttrs(holder.createDiv({cls:"mg-local-stage"}),{role:"group","aria-label":tr("diagramAria",{label:relationshipLabel("proof",settings)})});
   stage.style.width=narrow?"100%":width+"px";
   stage.style.aspectRatio=width+" / "+height;
+  // Mouse dragging the diagram background drives the same camera as native scrolling.
+  // Leave node cards, touch gestures, wheel events and actual scrollbar grabs alone.
+  let pan=null;
+  const canPan=()=>holder.scrollWidth>holder.clientWidth||holder.scrollHeight>holder.clientHeight;
+  const updatePanReady=()=>holder.classList.toggle("mg-graph-pan-ready",canPan());
+  const finishPan=(event)=>{
+    if(!pan||(event&&event.pointerId!==pan.id))return;
+    const {id}=pan;
+    pan=null;
+    holder.classList.remove("mg-graph-pan-active");
+    if(stage.hasPointerCapture?.(id))stage.releasePointerCapture(id);
+  };
+  const startPan=(event)=>{
+    if(pan||event.pointerType!=="mouse"||event.button!==0||event.isPrimary===false||
+       event.target?.closest?.(".mg-node")||!canPan())return;
+    pan={id:event.pointerId,x:event.clientX,y:event.clientY,left:holder.scrollLeft,top:holder.scrollTop,moved:false};
+    try{stage.setPointerCapture?.(event.pointerId);}catch{}
+  };
+  const movePan=(event)=>{
+    if(!pan||event.pointerId!==pan.id)return;
+    if(!(event.buttons&1)){finishPan(event);return;}
+    const dx=event.clientX-pan.x,dy=event.clientY-pan.y;
+    if(!pan.moved){
+      if(Math.hypot(dx,dy)<4)return;
+      pan.moved=true;
+      holder.classList.add("mg-graph-pan-active");
+    }
+    if(event.cancelable)event.preventDefault();
+    holder.scrollLeft=pan.left-dx;
+    holder.scrollTop=pan.top-dy;
+  };
+  stage.addEventListener("pointerdown",startPan);
+  stage.addEventListener("pointermove",movePan);
+  stage.addEventListener("pointerup",finishPan);
+  stage.addEventListener("pointercancel",finishPan);
+  stage.addEventListener("lostpointercapture",finishPan);
   const layer=stage.createDiv({cls:"mg-graph-layer"});
   const curves=graph.edges.map(([source,target,relation])=>{
     const kind=relation==="proof"?undefined:relation;
@@ -1095,8 +1131,9 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     });
   }
   const Resize=holder.ownerDocument.defaultView?.ResizeObserver;
-  const observer=Resize?new Resize(canvas.invalidate):null;
+  const observer=Resize?new Resize(()=>{updatePanReady();canvas.invalidate();}):null;
   observer?.observe(holder);observer?.observe(stage);
+  updatePanReady();
   holder.addEventListener("scroll",canvas.invalidate,{passive:true});
   painter.invalidate=canvas.invalidate;
   painter.filter=result=>{
@@ -1110,6 +1147,13 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     canvas.invalidate();
   };
   painter.dispose=()=>{
+    finishPan();
+    stage.removeEventListener("pointerdown",startPan);
+    stage.removeEventListener("pointermove",movePan);
+    stage.removeEventListener("pointerup",finishPan);
+    stage.removeEventListener("pointercancel",finishPan);
+    stage.removeEventListener("lostpointercapture",finishPan);
+    holder.classList.remove("mg-graph-pan-ready");
     observer?.disconnect();holder.removeEventListener("scroll",canvas.invalidate);canvas.dispose();
   };
   diagramPainters.set(holder,painter);
