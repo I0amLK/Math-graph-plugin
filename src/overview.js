@@ -59,7 +59,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   }
   const surface=el.createDiv({cls:"mg-overview-surface"});
   const pane=surface.createDiv({cls:book?"mg-overview mg-book-overview":grouped?"mg-overview mg-bases-overview":cross?"mg-overview mg-cross-paper-overview":"mg-overview"});
-  const controls=pane.createDiv({cls:"mg-controls"});
+  const controls=pane.createDiv({cls:"mg-overview-toolbar"});
   const focusTools=surface.createDiv({cls:"mg-controls mg-fullscreen-focus-controls"});
   focusTools.hidden=true;
   const focusPane=surface.createDiv({cls:"mg-focus-pane"});
@@ -149,6 +149,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     return width;
   }
   function readableSize(){return Math.min(book?720:64,12/(pixelScale*z));}
+  const completeSmallGraph=()=>nodes.length>=2&&nodes.length<=8&&visibleScene.nodes.length===nodes.length&&visibleScene.edges.length===lines.length&&!keyword;
   function layoutLabels(){
     if(pane.hidden||!alive()||drag||pinch)return;
     const compact=!allLabels&&11*pixelScale*z<12,cards=[],margin=compact?36:90;
@@ -163,7 +164,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       cards.push({id,x:p.x,y:p.y,r:p.r,size,width:labelWidth(id,size),force,count:score(id),priority});
     }
     const next=new Set();
-    for(const [id,pos] of placeOverviewLabels(cards,w,h,allLabels,left,top)){
+    for(const [id,pos] of placeOverviewLabels(cards,w,h,allLabels,left,top,completeSmallGraph()?visibleScene.edges:null)){
       const label=labelEls.get(id),old=labelGeometry.get(id);
       if(!labelsPlaced.has(id))label.classList.remove("mg-label-offscreen");
       next.add(id);
@@ -397,7 +398,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     const center=layoutMode==="overview"&&layoutCenter&&nodeVisible(layoutCenter)?positions.get(layoutCenter):null;
     const cx=center?.x??(left+right)/2,cy=center?.y??(top+bottom)/2;
     const w=2*Math.max(cx-left,right-cx),h=2*Math.max(cy-top,bottom-cy);
-    const scale=Math.min(1.25,(GRAPH_WIDTH-90)/Math.max(1,w),(GRAPH_HEIGHT-90)/Math.max(1,h));
+    const scale=Math.min(completeSmallGraph()?2.6:1.25,(GRAPH_WIDTH-90)/Math.max(1,w),(GRAPH_HEIGHT-90)/Math.max(1,h));
     minZoom=Math.min(.4,scale);z=scale;x=midX-cx*z;y=midY-cy*z;
     transform();scheduleLabels();
   }
@@ -554,15 +555,24 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     focused=new NodeGraphSurface(app,getIndex,id,focusPane,exit,tr(book?"backOverview":note?"backNote":cross?"backCross":"backPaper"),settings,layoutMode);
     void focused.draw();
   };
-  const fullscreen=createGraphFullscreen(surface,tr,()=>{transform();scheduleLabels();});
-  fullscreen.addButton(controls);fullscreen.addButton(focusTools);
+  keywordControl=graphKeywordControl(controls,tr,keywordSettings,applyKeyword,true);
+  const actions=controls.createDiv({cls:"mg-controls mg-view-actions"});
   if(!grouped){
-    focusButton=button(controls,tr("focusNode"),()=>focusNode(pinned));
+    focusButton=button(actions,tr("focusNode"),()=>focusNode(pinned));
+    focusButton.addClass("mg-focus-current");
     focusButton.disabled=true;
   }
-  button(controls,"＋",()=>zoom(1.22));button(controls,"−",()=>zoom(1/1.22));
-  layoutSelect(controls,tr,layoutMode,setOverviewLayout,book?"mg-book-layout":"");
-  const spacingWrap=controls.createEl("label",{cls:"mg-spacing-control"});
+  button(actions,request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
+  const zoomTools=graphAttrs(actions.createDiv({cls:"mg-view-zoom"}),{role:"group","aria-label":tr("focusZoom")});
+  for(const [sign,factor,key] of [["−",1/1.22,"focusZoomOut"],["＋",1.22,"focusZoomIn"]])
+    graphAttrs(button(zoomTools,sign,()=>zoom(factor)),{"aria-label":tr(key),title:tr(key)});
+  button(zoomTools,tr("fitView"),fitGraph).setAttribute("title",tr("fitViewHelp"));
+  const fullSlot=actions.createDiv({cls:"mg-view-fullscreen"});
+  const {panel:options,dismiss}=overviewOptions(controls,actions,tr);
+  const fullscreen=createGraphFullscreen(surface,tr,()=>{transform();scheduleLabels();},dismiss);
+  fullscreen.addButton(fullSlot);fullscreen.addButton(focusTools);
+  layoutSelect(options,tr,layoutMode,setOverviewLayout,book?"mg-book-layout":"");
+  const spacingWrap=options.createEl("label",{cls:"mg-spacing-control"});
   const spacingLabel=spacingWrap.createSpan({text:tr("spacingLabel",{percent:spacing})});
   const spacingInput=spacingWrap.createEl("input");
   spacingInput.type="range";spacingInput.min="80";spacingInput.max="155";spacingInput.step="1";spacingInput.value=String(spacing);
@@ -576,28 +586,29 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     for(const p of positions.values()){p.x=midX+(p.x-midX)*ratio;p.y=midY+(p.y-midY)*ratio;}
     spacing=value;spacingLabel.textContent=tr("spacingLabel",{percent:spacing});renderPositions();scheduleLabels();
   });
-  const arrangeTools=controls.createSpan({cls:"mg-arrange-tools"});
+  const arrangeTools=options.createDiv({cls:"mg-arrange-tools"});
   arrangeButton=button(arrangeTools,tr("arrange"),tidy);
   arrangeButton.addClass("mg-arrange-trigger");
   arrangeButton.setAttribute("title",tr("arrangeHelp"));
   undoButton=button(arrangeTools,tr("undoArrange"),undoTidy);
   undoButton.disabled=true;
   undoButton.setAttribute("title",tr("undoArrangeHelp"));
-  button(arrangeTools,tr("fitView"),fitGraph).setAttribute("title",tr("fitViewHelp"));
-  button(controls,request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
-  button(controls,tr("resetView"),()=>{
+  if(!grouped){
+    const auxButton=button(options,tr("hideAux"),()=>{
+      stopOverviewMotion();
+      showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
+    });
+  }
+  const labelButton=button(options,tr("allLabels"),()=>{
+    allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();clearLabels();layoutLabels();
+  });
+  button(options,tr("resetView"),()=>{
     stopOverviewMotion();clearArrangeUndo();
     x=0;y=0;z=1;minZoom=.4;spacing=defaultSpacing;spacingInput.value=String(spacing);spacingLabel.textContent=tr("spacingLabel",{percent:spacing});
     for(const [id,p] of initial)Object.assign(positions.get(id),p);renderPositions();resetSelection();
     fitGraph();transform();scheduleLabels();
   });
-  if(!grouped){
-    const auxButton=button(controls,tr("hideAux"),()=>{
-      stopOverviewMotion();
-      showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
-    });
-  }
-  button(controls,tr("reread"),async()=>{
+  button(options,tr("reread"),async()=>{
     if(grouped){request.onRefresh();return;}
     if(ctx.isCurrent&&!ctx.isCurrent())return;
     if(ctx.releaseGraph)ctx.releaseGraph();
@@ -606,16 +617,12 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     try { await showGraphOverview(app,el,ctx,request,getIndex,settings); }
     catch(e){if(!ctx.isCurrent||ctx.isCurrent())el.createEl("p",{text:tr(note||hood?"noteViewFail":"overviewError")+e.message,cls:"mg-warning"});}
   });
-  const labelButton=button(controls,tr("allLabels"),()=>{
-    allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();clearLabels();layoutLabels();
-  });
-  controls.createSpan({text:request.chapter?reader.help:tr(grouped?"basesHelp":hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
-  if(hood&&request.wiki)controls.createSpan({text:tr("neighborhoodWikiHelp")});
+  options.createSpan({cls:"mg-view-help",text:request.chapter?reader.help:tr(grouped?"basesHelp":hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
+  if(hood&&request.wiki)options.createSpan({cls:"mg-view-help",text:tr("neighborhoodWikiHelp")});
   if(capped)graphCol.createEl("p",{text:tr("neighborhoodCapped"),cls:"mg-overview-status"});
   else if(hood&&!links.length)graphCol.createEl("p",{text:tr("neighborhoodEmpty"),cls:"mg-overview-status"});
   const filters=pane.createDiv({cls:"mg-overview-filters"});
   pane.insertBefore(filters,shell);
-  keywordControl=graphKeywordControl(filters,tr,keywordSettings,applyKeyword);
   if(!grouped){
     syncKinds=nodeLegend(filters,{
       available:new Set(kindsById.values()),

@@ -20,7 +20,7 @@ function proofSection(text,heading){
     .trim();
 }
 function graphSourceCard(node){
-  return node&&{id:node.id,title:node.title,heading:node.heading,path:node.path,remark:node.remark,
+  return node&&{id:node.id,title:node.title,heading:node.heading,path:node.path,remark:node.remark,kind:node.kind,
     ...(node.anchor?{anchor:node.anchor}:{})};
 }
 function mgNeighbors(index,id){
@@ -315,7 +315,7 @@ class SourceReader{
     if(gen!==this.rev)return;
     this.header.empty();this.body.empty();
     this.header.createEl("strong",{text:this.tr("readerTitle")});
-    this.body.createEl("p",{text:this.tr("readerHint")});
+    this.body.createEl("p",{cls:"mg-reader-hint",text:this.tr("readerHint")});
   }
   async show(n,resolve=null,isCurrent=()=>true,onResolved=null){
     if(this.disposed||!isCurrent())return;
@@ -329,7 +329,7 @@ class SourceReader{
     };
     const titleFor=node=>node?.title||node?.label||node?.heading||this.tr("readerTitle");
     this.header.empty();this.body.empty();this.body.scrollTop=0;
-    const header=this.header.createEl("strong",{text:titleFor(n)});
+    const header=this.header.createEl("strong",{cls:"mg-reader-title",text:titleFor(n)});
     if(n?.neighborhoodSource){
       const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
       actions.createSpan({text:n.path+n.subpath});
@@ -342,6 +342,7 @@ class SourceReader{
     }
     const pending=this.body.createEl("p",{text:this.tr("readerLoading")});
     const id=n?.id;
+    let neighbors=null;
     try{
       if(resolve&&id){
         const current=await resolve(id,alive);
@@ -355,16 +356,18 @@ class SourceReader{
           pending.textContent=this.tr(current?.duplicate?"nodeDuplicate":"nodeUnresolved");return;
         }
         n=current.node;
-        if(current.neighbors)for(const [key,label] of [["incoming","incomingLabel"],["outgoing","outgoingLabel"],["related","otherLabel"]]){
-          const {count,labels}=current.neighbors[key];if(!count&&key==="related")continue;
-          this.body.createEl("p",{cls:"mg-direct-"+key,text:this.tr(label)+" ("+count+")"+
-             (count?" · "+labels.join(this.tr("sepList"))+(count>labels.length?" …":""):"")});
-        }
+        neighbors=current.neighbors;
       }
       const title=titleFor(n);
       header.textContent=title===n?.heading?graphHeadingDisplay(title):title;
       if(!n?.path||!n.id&&!n.heading&&!n.anchor){this.forgetLocation();pending.textContent=this.tr("readerHeadingMissing");return;}
       const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
+      if(n.kind){
+        const info=nodeKindInfo(n.kind,settings);
+        const badge=actions.createEl("span",{cls:"mg-reader-kind",text:info.label});
+        badge.style?.setProperty("--mg-kind",info.color);
+        if(n.heading&&n.heading!==title)actions.createEl("span",{cls:"mg-reader-section",text:graphHeadingDisplay(n.heading)});
+      }
       if(n.remark)this.header.createEl("p",{text:this.tr("remarkPrefix")+n.remark});
       const path=n.path,file=this.app.vault.getAbstractFileByPath(path);
       if(!file||!file.path?.endsWith(".md"))throw Error(this.tr("readerFileGone"));
@@ -383,8 +386,18 @@ class SourceReader{
       if(body===null)throw Error(this.tr("readerChanged"));
       open.disabled=false;
       pending.remove();
-      if(!body){this.body.createEl("p",{text:this.tr("readerEmpty")});return;}
-      const renderEl=this.body.createDiv({cls:"markdown-preview-view mg-rendered-excerpt"});
+      const renderEl=body?this.body.createDiv({cls:"markdown-preview-view mg-rendered-excerpt"}):null;
+      if(!body)this.body.createEl("p",{text:this.tr("readerEmpty")});
+      if(neighbors){
+        const links=this.body.createDiv({cls:"mg-reader-links"});
+        for(const [key,label] of [["incoming","incomingLabel"],["outgoing","outgoingLabel"],["related","otherLabel"]]){
+          const {count,labels}=neighbors[key];if(!count&&key==="related")continue;
+          const line=links.createEl("p",{cls:"mg-direct-"+key});
+          line.createEl("strong",{text:this.tr(label)+" ("+count+")"});
+          if(count)line.createEl("span",{text:" "+labels.join(this.tr("sepList"))+(count>labels.length?" …":"")});
+        }
+      }
+      if(!body)return;
       if(!MarkdownRenderer){renderEl.createEl("pre",{text:body});return;}
       const comp=new MarkdownRenderChild(renderEl);
       this.child=comp;comp.load();

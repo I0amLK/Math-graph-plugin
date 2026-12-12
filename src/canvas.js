@@ -11,8 +11,9 @@ function createGraphCanvas(parent,readViewport,draw){
     if(colors)return colors;
     const css=win.getComputedStyle(parent),color=(key,fallback)=>css.getPropertyValue(key).trim()||fallback;
     return colors={
-      muted:color("--text-muted","#697381"),normal:color("--text-normal","#29303a"),
-      accent:color("--interactive-accent","#7053bf"),textAccent:color("--text-accent","#7053bf"),
+      proof:color("--mg-line-proof","#2D6A58"),bridge:color("--mg-line-bridge","#155042"),
+      aux:color("--mg-line-aux","#657273"),normal:color("--text-normal","#29303a"),
+      dimProof:Number(color("--mg-dim-proof",".70")),dimAux:Number(color("--mg-dim-aux",".78")),
       paper:color("--background-primary","#fff")
     };
   }
@@ -87,11 +88,13 @@ function overviewStyleBatches(edges,ink){
   for(const [ordinal,rec] of edges.entries()){
     const {e}=rec;
     const active=ink.activeEdges.has(rec),dragEdge=ink.dragInk?.edges.has(rec),bundle=ink.bundleHot(rec);
-    let color=e.bridge?"accent":"muted",opacity=e.bridge ? .95 : e.aux ? .44 : .63;
+    // Interaction changes emphasis, never a relation's semantic ink.
+    const color=e.aux||e.kind==="wiki"?"aux":e.bridge?"bridge":active&&ink.hoverLocalInk?"normal":"proof";
+    let opacity=e.bridge ? .95 : e.aux ? .44 : .63;
     let width=rec.width??(e.bridge?2.1:1.3);
-    if(ink.dragInk){opacity=dragEdge?1:.11;if(dragEdge){color="accent";width=2.8;}}
-    else if(bundle){color="accent";opacity=1;}
-    else if(active){color=e.bridge?"accent":ink.hoverLocalInk?"normal":"textAccent";opacity=1;width=e.bridge?2.7:2.2;}
+    if(ink.dragInk){opacity=dragEdge?1:.11;if(dragEdge)width=2.8;}
+    else if(bundle)opacity=1;
+    else if(active){opacity=1;width=e.bridge?2.7:2.2;}
     else if(ink.selected)opacity=e.bridge ? .16 : .14;
     else if(ink.soft){opacity=e.bridge ? .55 : e.aux ? .21 : .32;width*=.85;}
     const dash=e.kind==="wiki"?"wiki":e.aux?"aux":"solid",top=!!(dragEdge||bundle||active);
@@ -107,6 +110,12 @@ function overviewStyleBatches(edges,ink){
 }
 function paintOverview(ctx,colors,viewport,scene){
   ctx.save();
+  // Gate on the original scope, never a cropped or filtered subset of a large graph.
+  const paper=scene.inks.size<=8&&scene.nodes.length===scene.inks.size&&!scene.keyword&&!scene.dragInk;
+  if(paper!==!!scene.paper){
+    scene.paper=paper;
+    ctx.canvas?.parentElement?.classList.toggle("mg-small-paper",paper);
+  }
   const ordered=scene.orderedBatches??(scene.orderedBatches=[]);
   ordered.length=0;
   for(const batch of scene.batches){
@@ -125,7 +134,15 @@ function paintOverview(ctx,colors,viewport,scene){
   for(const batch of ordered){
     ctx.beginPath();
     for(const {x1,y1,x2,y2} of batch.visible){ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
-    ctx.globalAlpha=batch.opacity;ctx.strokeStyle=ctx.fillStyle=colors[batch.color];ctx.lineWidth=batch.width;
+    let opacity=batch.opacity;
+    if(paper){
+      opacity=batch.dash.length ? .84 : 1;
+      if(scene.selected)opacity=batch.dash.length?colors.dimAux:colors.dimProof;
+      if(batch.top||colors.proof===colors.aux)opacity=1;
+    }
+    ctx.globalAlpha=opacity;
+    ctx.strokeStyle=ctx.fillStyle=colors[batch.color];
+    ctx.lineWidth=paper?Math.max(batch.width,1.75):batch.width;
     ctx.setLineDash(batch.dash);ctx.stroke();
     ctx.beginPath();
     for(const {e,x2,y2,nx,ny} of batch.visible)if(hasRelationArrow(e.kind))graphArrow(ctx,x2,y2,nx,ny);
@@ -138,8 +155,8 @@ function paintOverview(ctx,colors,viewport,scene){
     const drag=scene.dragInk,mark=drag?.id===id,near=drag?.neighbors.has(id),hot=scene.selected===id;
     const active=mark||scene.pinned===id,match=scene.keyword?.matches.has(id);
     const alpha=drag?mark||near?1:.36:scene.selected&&!scene.nearNodes.has(id)&&scene.pinned!==id ? .14 : 1;
-    ctx.globalAlpha=alpha*(scene.keyword&&!match&&!active&&!hot ? .58 : 1);
-    ctx.fillStyle=scene.inks.get(id);ctx.strokeStyle=active?colors.accent:hot?colors.normal:match?colors.accent:colors.paper;
+    ctx.globalAlpha=paper?Math.max(alpha,.77):alpha*(scene.keyword&&!match&&!active&&!hot ? .58 : 1);
+    ctx.fillStyle=scene.inks.get(id);ctx.strokeStyle=active||match?colors.proof:hot?colors.normal:colors.paper;
     ctx.lineWidth=mark?3.8:scene.pinned===id?3.3:hot||match?3:2.5;
     ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.stroke();
   }

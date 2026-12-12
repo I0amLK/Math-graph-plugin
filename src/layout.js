@@ -311,7 +311,7 @@ function overviewCaptionMap(nodes){
   return result;
 }
 // Pack only at rest. Four tested anchors; a forced label always gets the least-bad anchor.
-function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
+function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0,smallEdges=null){
   const out=new Map(),ordered=[...cards].sort((a,b)=>b.priority-a.priority||b.count-a.count||a.id.localeCompare(b.id));
   const cell=68, blockers=new Map(), labels=new Map();
   const tiles=(b,visit)=>{
@@ -334,7 +334,7 @@ function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
   const overlap=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
   for(const p of ordered){
     const gap=p.r+6, d=p.size, pad=2;
-    let best=null,score=Infinity;
+    let best=null,score=Infinity,fewest=Infinity;
     for(const [x,y,anchor] of [[0,gap+d*.76,"middle"],[gap,d*.28,"start"],[-gap,d*.28,"end"],[0,-gap,"middle"]]){
       const left=p.x+x-(anchor==="middle"?p.width/2:anchor==="end"?p.width:0);
       const box={left:left-pad,right:left+p.width+pad,top:p.y+y-d-pad,bottom:p.y+y+d*.25+pad};
@@ -347,8 +347,14 @@ function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
         cost+=Math.max(0,r*r-dx*dx-dy*dy);
       });
       scan(labels,box,q=>{cost+=overlap(box,q);});
-      if(cost<score){score=cost;best={x,y,anchor,box};}
-      if(cost===0)break;
+      // For a complete tiny graph, break ties between existing candidate slots
+      // by keeping clear of its arrows. Never suppress a label for an edge.
+      let hits=0;
+      if(smallEdges&&cost<=score)for(const line of smallEdges){
+        if(visibleSegment(line.x1,line.y1,line.x2,line.y2,box,4))hits++;
+      }
+      if(cost<score||cost===score&&hits<fewest){score=cost;fewest=hits;best={x,y,anchor,box};}
+      if(cost===0&&!hits)break;
     }
     best.hidden=score>0&&!showAll&&!p.force;
     if(!best.hidden)occupy(labels,best.box,best.box);
