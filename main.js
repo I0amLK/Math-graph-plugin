@@ -272,6 +272,7 @@ const GRAPH_MESSAGES=Object.freeze({
   bookChapters:["折叠或展开分组","Collapse or expand groups"],
   bookChapLine:["{name} · {count} 个节点","{name} · {count} nodes"],
   overviewFullscreen:["全屏图谱","Full screen graph"],
+  overviewOptions:["布局与显示","Layout & display"],
   overviewExitFullscreen:["退出全屏","Exit full screen"],
   overviewFullscreenTip:["放大图谱工作区，按 Esc 退出","Expand the graph workspace. Press Esc to exit."],
   overviewExitFullscreenTip:["恢复原来的图谱窗格，也可按 Esc","Restore the graph pane. You can also press Esc."],
@@ -2113,8 +2114,9 @@ function createGraphCanvas(parent,readViewport,draw){
     if(colors)return colors;
     const css=win.getComputedStyle(parent),color=(key,fallback)=>css.getPropertyValue(key).trim()||fallback;
     return colors={
-      muted:color("--text-muted","#697381"),normal:color("--text-normal","#29303a"),
-      accent:color("--interactive-accent","#7053bf"),textAccent:color("--text-accent","#7053bf"),
+      proof:color("--mg-line-proof","#2D6A58"),bridge:color("--mg-line-bridge","#155042"),
+      aux:color("--mg-line-aux","#657273"),normal:color("--text-normal","#29303a"),
+      dimProof:Number(color("--mg-dim-proof",".70")),dimAux:Number(color("--mg-dim-aux",".78")),
       paper:color("--background-primary","#fff")
     };
   }
@@ -2189,11 +2191,13 @@ function overviewStyleBatches(edges,ink){
   for(const [ordinal,rec] of edges.entries()){
     const {e}=rec;
     const active=ink.activeEdges.has(rec),dragEdge=ink.dragInk?.edges.has(rec),bundle=ink.bundleHot(rec);
-    let color=e.bridge?"accent":"muted",opacity=e.bridge ? .95 : e.aux ? .44 : .63;
+    // Interaction changes emphasis, never a relation's semantic ink.
+    const color=e.aux||e.kind==="wiki"?"aux":e.bridge?"bridge":active&&ink.hoverLocalInk?"normal":"proof";
+    let opacity=e.bridge ? .95 : e.aux ? .44 : .63;
     let width=rec.width??(e.bridge?2.1:1.3);
-    if(ink.dragInk){opacity=dragEdge?1:.11;if(dragEdge){color="accent";width=2.8;}}
-    else if(bundle){color="accent";opacity=1;}
-    else if(active){color=e.bridge?"accent":ink.hoverLocalInk?"normal":"textAccent";opacity=1;width=e.bridge?2.7:2.2;}
+    if(ink.dragInk){opacity=dragEdge?1:.11;if(dragEdge)width=2.8;}
+    else if(bundle)opacity=1;
+    else if(active){opacity=1;width=e.bridge?2.7:2.2;}
     else if(ink.selected)opacity=e.bridge ? .16 : .14;
     else if(ink.soft){opacity=e.bridge ? .55 : e.aux ? .21 : .32;width*=.85;}
     const dash=e.kind==="wiki"?"wiki":e.aux?"aux":"solid",top=!!(dragEdge||bundle||active);
@@ -2209,6 +2213,12 @@ function overviewStyleBatches(edges,ink){
 }
 function paintOverview(ctx,colors,viewport,scene){
   ctx.save();
+  // Gate on the original scope, never a cropped or filtered subset of a large graph.
+  const paper=scene.inks.size<=8&&scene.nodes.length===scene.inks.size&&!scene.keyword&&!scene.dragInk;
+  if(paper!==!!scene.paper){
+    scene.paper=paper;
+    ctx.canvas?.parentElement?.classList.toggle("mg-small-paper",paper);
+  }
   const ordered=scene.orderedBatches??(scene.orderedBatches=[]);
   ordered.length=0;
   for(const batch of scene.batches){
@@ -2227,7 +2237,15 @@ function paintOverview(ctx,colors,viewport,scene){
   for(const batch of ordered){
     ctx.beginPath();
     for(const {x1,y1,x2,y2} of batch.visible){ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
-    ctx.globalAlpha=batch.opacity;ctx.strokeStyle=ctx.fillStyle=colors[batch.color];ctx.lineWidth=batch.width;
+    let opacity=batch.opacity;
+    if(paper){
+      opacity=batch.dash.length ? .84 : 1;
+      if(scene.selected)opacity=batch.dash.length?colors.dimAux:colors.dimProof;
+      if(batch.top||colors.proof===colors.aux)opacity=1;
+    }
+    ctx.globalAlpha=opacity;
+    ctx.strokeStyle=ctx.fillStyle=colors[batch.color];
+    ctx.lineWidth=paper?Math.max(batch.width,1.75):batch.width;
     ctx.setLineDash(batch.dash);ctx.stroke();
     ctx.beginPath();
     for(const {e,x2,y2,nx,ny} of batch.visible)if(hasRelationArrow(e.kind))graphArrow(ctx,x2,y2,nx,ny);
@@ -2240,8 +2258,8 @@ function paintOverview(ctx,colors,viewport,scene){
     const drag=scene.dragInk,mark=drag?.id===id,near=drag?.neighbors.has(id),hot=scene.selected===id;
     const active=mark||scene.pinned===id,match=scene.keyword?.matches.has(id);
     const alpha=drag?mark||near?1:.36:scene.selected&&!scene.nearNodes.has(id)&&scene.pinned!==id ? .14 : 1;
-    ctx.globalAlpha=alpha*(scene.keyword&&!match&&!active&&!hot ? .58 : 1);
-    ctx.fillStyle=scene.inks.get(id);ctx.strokeStyle=active?colors.accent:hot?colors.normal:match?colors.accent:colors.paper;
+    ctx.globalAlpha=paper?Math.max(alpha,.77):alpha*(scene.keyword&&!match&&!active&&!hot ? .58 : 1);
+    ctx.fillStyle=scene.inks.get(id);ctx.strokeStyle=active||match?colors.proof:hot?colors.normal:colors.paper;
     ctx.lineWidth=mark?3.8:scene.pinned===id?3.3:hot||match?3:2.5;
     ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.stroke();
   }
@@ -2616,7 +2634,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     for(const active of [false,true])for(const entry of painter.curves){
       const {a,b,kind,start,curves,end,nx,ny}=entry;
       if((a===painter.selected||b===painter.selected)!==active)continue;
-      ctx.strokeStyle=ctx.fillStyle=active?colors.accent:kind?colors.textAccent:colors.muted;
+      ctx.strokeStyle=ctx.fillStyle=kind?colors.aux:colors.proof;
       ctx.lineWidth=active?2.15:1.6;ctx.globalAlpha=kind&&!active ? .78 : 1;
       ctx.setLineDash(kind?[5,4]:[]);ctx.beginPath();ctx.moveTo(...start);
       for(const values of curves)if(values.length===2)ctx.lineTo(...values);else ctx.bezierCurveTo(...values);
@@ -2727,7 +2745,7 @@ function proofSection(text,heading){
     .trim();
 }
 function graphSourceCard(node){
-  return node&&{id:node.id,title:node.title,heading:node.heading,path:node.path,remark:node.remark,
+  return node&&{id:node.id,title:node.title,heading:node.heading,path:node.path,remark:node.remark,kind:node.kind,
     ...(node.anchor?{anchor:node.anchor}:{})};
 }
 function mgNeighbors(index,id){
@@ -3022,7 +3040,7 @@ class SourceReader{
     if(gen!==this.rev)return;
     this.header.empty();this.body.empty();
     this.header.createEl("strong",{text:this.tr("readerTitle")});
-    this.body.createEl("p",{text:this.tr("readerHint")});
+    this.body.createEl("p",{cls:"mg-reader-hint",text:this.tr("readerHint")});
   }
   async show(n,resolve=null,isCurrent=()=>true,onResolved=null){
     if(this.disposed||!isCurrent())return;
@@ -3036,7 +3054,7 @@ class SourceReader{
     };
     const titleFor=node=>node?.title||node?.label||node?.heading||this.tr("readerTitle");
     this.header.empty();this.body.empty();this.body.scrollTop=0;
-    const header=this.header.createEl("strong",{text:titleFor(n)});
+    const header=this.header.createEl("strong",{cls:"mg-reader-title",text:titleFor(n)});
     if(n?.neighborhoodSource){
       const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
       actions.createSpan({text:n.path+n.subpath});
@@ -3049,6 +3067,7 @@ class SourceReader{
     }
     const pending=this.body.createEl("p",{text:this.tr("readerLoading")});
     const id=n?.id;
+    let neighbors=null;
     try{
       if(resolve&&id){
         const current=await resolve(id,alive);
@@ -3062,16 +3081,18 @@ class SourceReader{
           pending.textContent=this.tr(current?.duplicate?"nodeDuplicate":"nodeUnresolved");return;
         }
         n=current.node;
-        if(current.neighbors)for(const [key,label] of [["incoming","incomingLabel"],["outgoing","outgoingLabel"],["related","otherLabel"]]){
-          const {count,labels}=current.neighbors[key];if(!count&&key==="related")continue;
-          this.body.createEl("p",{cls:"mg-direct-"+key,text:this.tr(label)+" ("+count+")"+
-             (count?" · "+labels.join(this.tr("sepList"))+(count>labels.length?" …":""):"")});
-        }
+        neighbors=current.neighbors;
       }
       const title=titleFor(n);
       header.textContent=title===n?.heading?graphHeadingDisplay(title):title;
       if(!n?.path||!n.id&&!n.heading&&!n.anchor){this.forgetLocation();pending.textContent=this.tr("readerHeadingMissing");return;}
       const actions=this.header.createDiv({cls:"mg-controls mg-reader-actions"});
+      if(n.kind){
+        const info=nodeKindInfo(n.kind,settings);
+        const badge=actions.createEl("span",{cls:"mg-reader-kind",text:info.label});
+        badge.style?.setProperty("--mg-kind",info.color);
+        if(n.heading&&n.heading!==title)actions.createEl("span",{cls:"mg-reader-section",text:graphHeadingDisplay(n.heading)});
+      }
       if(n.remark)this.header.createEl("p",{text:this.tr("remarkPrefix")+n.remark});
       const path=n.path,file=this.app.vault.getAbstractFileByPath(path);
       if(!file||!file.path?.endsWith(".md"))throw Error(this.tr("readerFileGone"));
@@ -3090,8 +3111,18 @@ class SourceReader{
       if(body===null)throw Error(this.tr("readerChanged"));
       open.disabled=false;
       pending.remove();
-      if(!body){this.body.createEl("p",{text:this.tr("readerEmpty")});return;}
-      const renderEl=this.body.createDiv({cls:"markdown-preview-view mg-rendered-excerpt"});
+      const renderEl=body?this.body.createDiv({cls:"markdown-preview-view mg-rendered-excerpt"}):null;
+      if(!body)this.body.createEl("p",{text:this.tr("readerEmpty")});
+      if(neighbors){
+        const links=this.body.createDiv({cls:"mg-reader-links"});
+        for(const [key,label] of [["incoming","incomingLabel"],["outgoing","outgoingLabel"],["related","otherLabel"]]){
+          const {count,labels}=neighbors[key];if(!count&&key==="related")continue;
+          const line=links.createEl("p",{cls:"mg-direct-"+key});
+          line.createEl("strong",{text:this.tr(label)+" ("+count+")"});
+          if(count)line.createEl("span",{text:" "+labels.join(this.tr("sepList"))+(count>labels.length?" …":"")});
+        }
+      }
+      if(!body)return;
       if(!MarkdownRenderer){renderEl.createEl("pre",{text:body});return;}
       const comp=new MarkdownRenderChild(renderEl);
       this.child=comp;comp.load();
@@ -4927,7 +4958,7 @@ function overviewCaptionMap(nodes){
   return result;
 }
 // Pack only at rest. Four tested anchors; a forced label always gets the least-bad anchor.
-function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
+function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0,smallEdges=null){
   const out=new Map(),ordered=[...cards].sort((a,b)=>b.priority-a.priority||b.count-a.count||a.id.localeCompare(b.id));
   const cell=68, blockers=new Map(), labels=new Map();
   const tiles=(b,visit)=>{
@@ -4950,7 +4981,7 @@ function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
   const overlap=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
   for(const p of ordered){
     const gap=p.r+6, d=p.size, pad=2;
-    let best=null,score=Infinity;
+    let best=null,score=Infinity,fewest=Infinity;
     for(const [x,y,anchor] of [[0,gap+d*.76,"middle"],[gap,d*.28,"start"],[-gap,d*.28,"end"],[0,-gap,"middle"]]){
       const left=p.x+x-(anchor==="middle"?p.width/2:anchor==="end"?p.width:0);
       const box={left:left-pad,right:left+p.width+pad,top:p.y+y-d-pad,bottom:p.y+y+d*.25+pad};
@@ -4963,8 +4994,14 @@ function placeOverviewLabels(cards,width,height,showAll,leftEdge=0,topEdge=0){
         cost+=Math.max(0,r*r-dx*dx-dy*dy);
       });
       scan(labels,box,q=>{cost+=overlap(box,q);});
-      if(cost<score){score=cost;best={x,y,anchor,box};}
-      if(cost===0)break;
+      // For a complete tiny graph, break ties between existing candidate slots
+      // by keeping clear of its arrows. Never suppress a label for an edge.
+      let hits=0;
+      if(smallEdges&&cost<=score)for(const line of smallEdges){
+        if(visibleSegment(line.x1,line.y1,line.x2,line.y2,box,4))hits++;
+      }
+      if(cost<score||cost===score&&hits<fewest){score=cost;fewest=hits;best={x,y,anchor,box};}
+      if(cost===0&&!hits)break;
     }
     best.hidden=score>0&&!showAll&&!p.force;
     if(!best.hidden)occupy(labels,best.box,best.box);
@@ -5086,8 +5123,32 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     scope==="cross"?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
   mountGraphOverview(app,el,ctx,request,getIndex,settings,projection);
 }
+// Keep the disclosure in normal flow: a narrow pane never clips a popup,
+// and Tab reaches the existing native select, range and buttons in order.
+function overviewOptions(bar,actions,tr){
+  const label=tr("overviewOptions");
+  const toggle=button(actions,label,()=>show(panel.hidden));
+  toggle.addClass("mg-view-toggle");
+  const panel=bar.createDiv({cls:"mg-controls mg-view-options"});
+  panel.setAttribute("role","group");
+  panel.setAttribute("aria-label",label);
+  function show(open){
+    panel.hidden=!open;
+    toggle.setAttribute("aria-expanded",String(open));
+  }
+  function dismiss(ev){
+    if(panel.hidden||ev.key!=="Escape"||graphCompositionKey(ev)||
+       (ev.target!==toggle&&!panel.contains(ev.target)))return false;
+    ev.preventDefault();ev.stopPropagation();
+    show(false);toggle.focus({preventScroll:true});
+    return true;
+  }
+  show(false);
+  bar.addEventListener("keydown",dismiss);
+  return {panel,dismiss};
+}
 const fullscreenGraphOwners=new WeakMap();
-function createGraphFullscreen(host,tr,onResize){
+function createGraphFullscreen(host,tr,onResize,dismissOptions){
   const doc=host.ownerDocument,win=doc.defaultView,buttons=new Set();
   let mode=null,epoch=0,disposed=false,restoreFocus=null,listening=false;
   function sync(resize=true){
@@ -5123,6 +5184,7 @@ function createGraphFullscreen(host,tr,onResize){
   }
   function escape(ev){
     if(ev.key!=="Escape"||graphCompositionKey(ev)||fullscreenGraphOwners.get(doc)!==controller)return;
+    if(dismissOptions?.(ev))return;
     ev.preventDefault();ev.stopPropagation();close();
   }
   function nativeChanged(){
@@ -5238,7 +5300,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   }
   const surface=el.createDiv({cls:"mg-overview-surface"});
   const pane=surface.createDiv({cls:book?"mg-overview mg-book-overview":grouped?"mg-overview mg-bases-overview":cross?"mg-overview mg-cross-paper-overview":"mg-overview"});
-  const controls=pane.createDiv({cls:"mg-controls"});
+  const controls=pane.createDiv({cls:"mg-overview-toolbar"});
   const focusTools=surface.createDiv({cls:"mg-controls mg-fullscreen-focus-controls"});
   focusTools.hidden=true;
   const focusPane=surface.createDiv({cls:"mg-focus-pane"});
@@ -5328,6 +5390,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     return width;
   }
   function readableSize(){return Math.min(book?720:64,12/(pixelScale*z));}
+  const completeSmallGraph=()=>nodes.length>=2&&nodes.length<=8&&visibleScene.nodes.length===nodes.length&&visibleScene.edges.length===lines.length&&!keyword;
   function layoutLabels(){
     if(pane.hidden||!alive()||drag||pinch)return;
     const compact=!allLabels&&11*pixelScale*z<12,cards=[],margin=compact?36:90;
@@ -5342,7 +5405,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       cards.push({id,x:p.x,y:p.y,r:p.r,size,width:labelWidth(id,size),force,count:score(id),priority});
     }
     const next=new Set();
-    for(const [id,pos] of placeOverviewLabels(cards,w,h,allLabels,left,top)){
+    for(const [id,pos] of placeOverviewLabels(cards,w,h,allLabels,left,top,completeSmallGraph()?visibleScene.edges:null)){
       const label=labelEls.get(id),old=labelGeometry.get(id);
       if(!labelsPlaced.has(id))label.classList.remove("mg-label-offscreen");
       next.add(id);
@@ -5576,7 +5639,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     const center=layoutMode==="overview"&&layoutCenter&&nodeVisible(layoutCenter)?positions.get(layoutCenter):null;
     const cx=center?.x??(left+right)/2,cy=center?.y??(top+bottom)/2;
     const w=2*Math.max(cx-left,right-cx),h=2*Math.max(cy-top,bottom-cy);
-    const scale=Math.min(1.25,(GRAPH_WIDTH-90)/Math.max(1,w),(GRAPH_HEIGHT-90)/Math.max(1,h));
+    const scale=Math.min(completeSmallGraph()?2.6:1.25,(GRAPH_WIDTH-90)/Math.max(1,w),(GRAPH_HEIGHT-90)/Math.max(1,h));
     minZoom=Math.min(.4,scale);z=scale;x=midX-cx*z;y=midY-cy*z;
     transform();scheduleLabels();
   }
@@ -5733,15 +5796,24 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     focused=new NodeGraphSurface(app,getIndex,id,focusPane,exit,tr(book?"backOverview":note?"backNote":cross?"backCross":"backPaper"),settings,layoutMode);
     void focused.draw();
   };
-  const fullscreen=createGraphFullscreen(surface,tr,()=>{transform();scheduleLabels();});
-  fullscreen.addButton(controls);fullscreen.addButton(focusTools);
+  keywordControl=graphKeywordControl(controls,tr,keywordSettings,applyKeyword,true);
+  const actions=controls.createDiv({cls:"mg-controls mg-view-actions"});
   if(!grouped){
-    focusButton=button(controls,tr("focusNode"),()=>focusNode(pinned));
+    focusButton=button(actions,tr("focusNode"),()=>focusNode(pinned));
+    focusButton.addClass("mg-focus-current");
     focusButton.disabled=true;
   }
-  button(controls,"＋",()=>zoom(1.22));button(controls,"−",()=>zoom(1/1.22));
-  layoutSelect(controls,tr,layoutMode,setOverviewLayout,book?"mg-book-layout":"");
-  const spacingWrap=controls.createEl("label",{cls:"mg-spacing-control"});
+  button(actions,request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
+  const zoomTools=graphAttrs(actions.createDiv({cls:"mg-view-zoom"}),{role:"group","aria-label":tr("focusZoom")});
+  for(const [sign,factor,key] of [["−",1/1.22,"focusZoomOut"],["＋",1.22,"focusZoomIn"]])
+    graphAttrs(button(zoomTools,sign,()=>zoom(factor)),{"aria-label":tr(key),title:tr(key)});
+  button(zoomTools,tr("fitView"),fitGraph).setAttribute("title",tr("fitViewHelp"));
+  const fullSlot=actions.createDiv({cls:"mg-view-fullscreen"});
+  const {panel:options,dismiss}=overviewOptions(controls,actions,tr);
+  const fullscreen=createGraphFullscreen(surface,tr,()=>{transform();scheduleLabels();},dismiss);
+  fullscreen.addButton(fullSlot);fullscreen.addButton(focusTools);
+  layoutSelect(options,tr,layoutMode,setOverviewLayout,book?"mg-book-layout":"");
+  const spacingWrap=options.createEl("label",{cls:"mg-spacing-control"});
   const spacingLabel=spacingWrap.createSpan({text:tr("spacingLabel",{percent:spacing})});
   const spacingInput=spacingWrap.createEl("input");
   spacingInput.type="range";spacingInput.min="80";spacingInput.max="155";spacingInput.step="1";spacingInput.value=String(spacing);
@@ -5755,28 +5827,29 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     for(const p of positions.values()){p.x=midX+(p.x-midX)*ratio;p.y=midY+(p.y-midY)*ratio;}
     spacing=value;spacingLabel.textContent=tr("spacingLabel",{percent:spacing});renderPositions();scheduleLabels();
   });
-  const arrangeTools=controls.createSpan({cls:"mg-arrange-tools"});
+  const arrangeTools=options.createDiv({cls:"mg-arrange-tools"});
   arrangeButton=button(arrangeTools,tr("arrange"),tidy);
   arrangeButton.addClass("mg-arrange-trigger");
   arrangeButton.setAttribute("title",tr("arrangeHelp"));
   undoButton=button(arrangeTools,tr("undoArrange"),undoTidy);
   undoButton.disabled=true;
   undoButton.setAttribute("title",tr("undoArrangeHelp"));
-  button(arrangeTools,tr("fitView"),fitGraph).setAttribute("title",tr("fitViewHelp"));
-  button(controls,request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
-  button(controls,tr("resetView"),()=>{
+  if(!grouped){
+    const auxButton=button(options,tr("hideAux"),()=>{
+      stopOverviewMotion();
+      showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
+    });
+  }
+  const labelButton=button(options,tr("allLabels"),()=>{
+    allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();clearLabels();layoutLabels();
+  });
+  button(options,tr("resetView"),()=>{
     stopOverviewMotion();clearArrangeUndo();
     x=0;y=0;z=1;minZoom=.4;spacing=defaultSpacing;spacingInput.value=String(spacing);spacingLabel.textContent=tr("spacingLabel",{percent:spacing});
     for(const [id,p] of initial)Object.assign(positions.get(id),p);renderPositions();resetSelection();
     fitGraph();transform();scheduleLabels();
   });
-  if(!grouped){
-    const auxButton=button(controls,tr("hideAux"),()=>{
-      stopOverviewMotion();
-      showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
-    });
-  }
-  button(controls,tr("reread"),async()=>{
+  button(options,tr("reread"),async()=>{
     if(grouped){request.onRefresh();return;}
     if(ctx.isCurrent&&!ctx.isCurrent())return;
     if(ctx.releaseGraph)ctx.releaseGraph();
@@ -5785,16 +5858,12 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     try { await showGraphOverview(app,el,ctx,request,getIndex,settings); }
     catch(e){if(!ctx.isCurrent||ctx.isCurrent())el.createEl("p",{text:tr(note||hood?"noteViewFail":"overviewError")+e.message,cls:"mg-warning"});}
   });
-  const labelButton=button(controls,tr("allLabels"),()=>{
-    allLabels=!allLabels; labelButton.textContent=allLabels?tr("zoomLabels"):tr("allLabels");transform();clearLabels();layoutLabels();
-  });
-  controls.createSpan({text:request.chapter?reader.help:tr(grouped?"basesHelp":hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
-  if(hood&&request.wiki)controls.createSpan({text:tr("neighborhoodWikiHelp")});
+  options.createSpan({cls:"mg-view-help",text:request.chapter?reader.help:tr(grouped?"basesHelp":hood?"neighborhoodHelp":note?"noteOverviewHelp":cross?"crossHelp":"hubHelp")});
+  if(hood&&request.wiki)options.createSpan({cls:"mg-view-help",text:tr("neighborhoodWikiHelp")});
   if(capped)graphCol.createEl("p",{text:tr("neighborhoodCapped"),cls:"mg-overview-status"});
   else if(hood&&!links.length)graphCol.createEl("p",{text:tr("neighborhoodEmpty"),cls:"mg-overview-status"});
   const filters=pane.createDiv({cls:"mg-overview-filters"});
   pane.insertBefore(filters,shell);
-  keywordControl=graphKeywordControl(filters,tr,keywordSettings,applyKeyword);
   if(!grouped){
     syncKinds=nodeLegend(filters,{
       available:new Set(kindsById.values()),

@@ -5,5 +5,5 @@
   "description": "Browse theorem-level proof dependencies in local Markdown notes.",
   "author": "I0amLK",
   "isDesktopOnly": false,
-  "version": "0.8.0"
+  "version": "0.8.1"
 }

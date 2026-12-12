@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Use moss-green solid arrows for proof dependencies and muted gray dashed lines for auxiliary relationships in light and dark themes. Node-type colors are unchanged.
+- Keep the hovered node and its connections in focus while dimming unrelated graph elements.
+- Improve label placement and fit for small graphs, and simplify graph controls and source-reader styling.
+
 ## 0.8.0
 
 ### Before upgrading
