@@ -1,2 +1,6 @@
-# Obsidian's per-vault plugin settings are not part of release assets.
 /data.json
+/.obsidian/
+/node_modules/
+/coverage/
+*.log
+.DS_Store

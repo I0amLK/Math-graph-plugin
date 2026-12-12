@@ -4,68 +4,44 @@ paper_id: demo-dinner-at-seven
 
 # Dinner at 7
 
-Friends are coming over at seven. What needs to happen before we can serve? Keep the [[Grocery List - README Demo|grocery list]] nearby.
+Four friends are coming over. Check the [[Grocery List - README Demo|grocery list]] before you leave the store.
 
-## Buy groceries
+## Before the guests arrive
 
-Pick up pasta, tomatoes, and basil before heading home.
+<!-- math-range:start MGP-DINNER-COOK -->
 
-```math-dependency
-id: MGP-DINNER-BUY
-title: Buy groceries
-kind: task
-```
+Cook pasta ^dinner-cook
 
-## Prep ingredients
+Boil the pasta and toss it with tomatoes and fresh basil.
 
-Wash the basil and chop the tomatoes once the groceries are home.
+<!-- math-range:end MGP-DINNER-COOK {"v":1,"kind":"task","anchor":"dinner-cook"} -->
 
-```math-dependency
-id: MGP-DINNER-PREP
-title: Prep ingredients
-kind: task
-depends_on: [MGP-DINNER-BUY]
-```
+<!-- math-range:start MGP-DINNER-TABLE -->
 
-## Cook dinner
+Set the table ^dinner-table
 
-Cook the pasta and make the sauce once the ingredients are prepped.
+Put out plates, forks and water glasses while the pasta cooks.
 
-```math-dependency
-id: MGP-DINNER-COOK
-title: Cook dinner
-kind: task
-depends_on: [MGP-DINNER-PREP]
-```
+<!-- math-range:end MGP-DINNER-TABLE {"v":1,"kind":"task","anchor":"dinner-table"} -->
 
-## Set the table
+<!-- math-range:start MGP-DINNER-MUSIC -->
 
-Put out plates and glasses while the pasta cooks. This task can run in parallel.
+Pick a playlist ^dinner-music
 
-```math-dependency
-id: MGP-DINNER-TABLE
-title: Set the table
-kind: task
-```
+Choose a few songs if there's time. Dinner can start without music.
 
-## Serve dinner
+<!-- math-range:end MGP-DINNER-MUSIC {"v":1,"kind":"task","anchor":"dinner-music"} -->
 
-Serve when the food is ready and the table is set. The playlist is nice to have, but we can eat without it.
+<!-- math-range:start MGP-DINNER-SERVE -->
 
-```math-dependency
-id: MGP-DINNER-SERVE
-title: Serve dinner
-kind: milestone
-depends_on: [MGP-DINNER-COOK, MGP-DINNER-TABLE]
-related_to: [MGP-DINNER-MUSIC@note]
-```
+Serve dinner ^dinner-serve
 
-## Pick a playlist
+Wait until the pasta is ready and the table is set. For the recipe, see [[#^dinner-cook|Cook pasta]].
 
-Queue something quiet if there is time. It does not affect when dinner can be served.
+<!-- math-range:end MGP-DINNER-SERVE {"v":1,"kind":"task","anchor":"dinner-serve","depends_on":["MGP-DINNER-COOK","MGP-DINNER-TABLE"],"related_to":["MGP-DINNER-MUSIC@note"]} -->
 
-```math-dependency
-id: MGP-DINNER-MUSIC
-title: Pick a playlist
-kind: extra
-```
+## Try it
+
+Run **Open current note graph** from the command palette and select **Serve dinner**. Which two tasks would hold up dinner? Which one can you skip?
+
+The two solid arrows point from the required tasks to **Serve dinner**. The dashed line connects **Pick a playlist** without making it a prerequisite. The grocery list is an ordinary note link, not a fifth task.

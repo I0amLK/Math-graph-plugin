@@ -1,0 +1,218 @@
+const MAX_FOCUS_HISTORY=50;
+function focusProjection(index,root,mode,limit){
+  if(!index)return null;
+  const graph=connections(index,root,mode,limit,31),ids=new Set(graph.depths.keys());
+  for(const id of index.nodes.get(root)?.deps||[])ids.add(id);
+  const nodes=new Map();
+  for(const id of ids){const node=index.nodes.get(id);if(node)nodes.set(id,node);}
+  return {nodes,graph,settings:index.settings,errors:index.errors};
+}
+class NodeGraphSurface {
+  constructor(app,getIndex,root,contentEl,onExit=null,exitLabel,settings=null,layout="overview") {
+    this.app=app;this.getIndex=getIndex;this.root=root;this.contentEl=contentEl;this.settings=settings;
+    this.selected=root;this.limit=1;this.mode="all";this.previous=[];
+    this.onExit=onExit;this.exitLabel=exitLabel;this.reader=null;this.holder=null;
+    this.closed=false;this.revision=0;this.index=null;
+    this.layoutMode=layout==="proof"?"proof":"overview";this.diagramCameras=new Map();this.diagramKey=null;
+    this.diagramQueries=new Map();this.keywordControl=null;
+  }
+  rememberDiagram(){
+    if(!this.diagramKey||!this.holder)return;
+    this.diagramCameras.delete(this.diagramKey);
+    this.diagramCameras.set(this.diagramKey,{left:this.holder.scrollLeft,top:this.holder.scrollTop,
+      zoom:diagramPainters.get(this.holder)?.zoomLevel()??FOCUS_ZOOM_DEFAULT});
+    if(this.diagramCameras.size>48)this.diagramCameras.delete(this.diagramCameras.keys().next().value);
+  }
+  isCurrent(rev){return !this.closed&&this.revision===rev;}
+  async draw(restore=null) {
+    if(this.closed)return;
+    const rev=++this.revision,alive=()=>this.isCurrent(rev),root=this.root,mode=this.mode,limit=this.limit;
+    this.clickOrigin=null;this.keywordControl?.dispose();this.keywordControl=null;this.rememberDiagram();
+    disposeDiagram(this.holder);this.holder=null;this.diagramKey=null;
+    const content=this.contentEl;
+    this.reader?.dispose();this.reader=null;this.index=null;content.empty();
+    content.createEl("p",{text:graphText(this.settings,"readerLoading"),cls:"mg-overview-status"});
+    if(this.onExit||this.previous.length)button(content,this.previous.length?graphText(this.settings,"backFocus"):this.exitLabel||graphText(this.settings,"backOverview"),()=>this.back());
+    try{
+      const index=await this.getIndex(alive);
+      if(!alive())return;
+      const local=focusProjection(index,root,mode,limit);
+      if(!alive()||!local)return;
+      this.index=local;this.settings=local.settings;content.empty();this.mount(local,restore,alive);
+    }catch(e){
+      if(!alive())return;
+      content.empty();content.createEl("p",{text:graphText(this.settings,"readerFail")+(e?.message??String(e)),cls:"mg-warning"});
+    }
+  }
+  mount(local,restore,alive){
+    const content=this.contentEl,settings=local.settings,tr=graphTranslator(settings),root=local.nodes.get(this.root);
+    content.createEl("h2",{text:tr("focusHeader",{title:root?.title||this.root})});
+    const controls=content.createDiv({cls:"mg-controls"});
+    for(const [mode,label] of [["before",tr("before")],["after",tr("after")],["related",tr("relatedTab")],["all",tr("all")]]){
+      const b=button(controls,label,()=>{this.mode=mode;this.draw();});
+      b.setAttribute("aria-pressed",String(this.mode===mode));
+    }
+    if(this.mode!=="related")for(const [caption,max] of [[tr("depth1"),1],[tr("depth2"),2],[tr("depthMax"),Infinity]]) {
+      const b=button(controls,caption,()=>{ this.limit=max; this.selected=this.root; this.draw(); });
+      b.setAttribute("aria-pressed",String(this.limit===max));
+    }
+    if(this.previous.length||this.onExit)
+      button(controls,this.previous.length?tr("backFocus"):this.exitLabel||tr("backOverview"),()=>this.back());
+    const g=local.graph;
+    nodeLegend(content,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
+    relationLegend(content,false,settings);
+    const relationNames=[...new Set(g.edges.map(e=>e[2]||"proof"))].map(kind=>relationshipLabel(kind,settings));
+    content.createEl("p",{text:tr("localSummary",{nodes:g.depths.size,edges:g.edges.length,relations:relationNames.length?tr('relationsSummary',{names:relationNames.join(tr('sepList'))}):''})});
+    if(this.mode==="related"&&g.edges.length===0)content.createEl("p",{text:tr("noAssociated")});
+    if(g.capped) content.createEl("p",{text:tr("localCap")});
+    if(g.cyclic) content.createEl("p",{text:tr("cycles"),cls:"mg-warning"});
+    const {graph:graphCol,split}=readerSplit(content);
+    const readerSpace=split.createDiv({cls:"mg-reader-side"});
+    this.reader=new SourceReader(this.app,readerSpace,settings);
+    const detail=readerSpace.createDiv({cls:"mg-detail"});
+    const readingButton=button(controls,tr("readText"),()=>this.reader.scrollTo());
+    readingButton.addClass("mg-scroll-to-reader");
+    const show=(readTop=0)=>{
+      const id=this.selected,reader=this.reader,n=local.nodes.get(id)||{id,title:id};
+      const current=()=>alive()&&this.reader===reader&&this.selected===id;
+      detail.empty();detail.createEl("strong",{text:n.title||id});
+      const selectedRev=reader.rev+1;
+      void reader.show(n,(key,valid)=>resolveGraphSource(this.getIndex,key,valid,true),current,result=>{
+        if(!result?.node){
+          detail.createEl("p",{text:tr(result?.duplicate?"nodeDuplicate":"nodeUnresolved"),cls:"mg-warning"});return;
+        }
+        const {node,tags}=result;
+        detail.empty();detail.createEl("strong",{text:node.title||id});
+        if(tags?.length)detail.createEl("p",{text:tr("tagsPrefix")+tags.join(" · ")});
+        if(id!==this.root)button(detail.createDiv({cls:"mg-controls"}),tr("focusNode"),()=>this.focusNode(id));
+      }).then(()=>{if(current()&&reader.rev===selectedRev&&readTop)reader.body.scrollTop=readTop;});
+    };
+    const canvas=graphCol.createDiv();
+    const select=(id,event)=>{
+      if(event?.type==="click"&&event.detail===1){
+        this.clickOrigin={id,selected:this.selected,readTop:this.reader.body.scrollTop};
+      }else if(!event||event.detail===0)this.clickOrigin=null;
+      this.selected=id; show();
+      if(this.holder)selectDiagram(this.holder,id);
+    };
+    if(g.depths.size<=150 && g.edges.length<=400) {
+      const key=JSON.stringify([this.root,this.mode,String(this.limit)]);
+      const keywordSettings=this.diagramQueries.get(key)||{value:"",context:true};
+      this.diagramQueries.delete(key);this.diagramQueries.set(key,keywordSettings);
+      if(this.diagramQueries.size>32)this.diagramQueries.delete(this.diagramQueries.keys().next().value);
+      const keywordIndex=graphKeywordEntries([...g.depths.keys()].map(id=>local.nodes.get(id)||{id}));
+      const adjacent=new Map([...g.depths.keys()].map(id=>[id,new Set()]));
+      for(const [a,b] of g.edges){adjacent.get(a).add(b);adjacent.get(b).add(a);}
+      let result=null;
+      const setResult=()=>{
+        if(!alive())return;
+        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
+        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
+      };
+      const zoomTools=graphAttrs(graphCol.createDiv({cls:"mg-controls mg-focus-zoom"}),{role:"group","aria-label":tr("focusZoom")});
+      graphCol.insertBefore(zoomTools,canvas);
+      const getPainter=()=>diagramPainters.get(this.holder);
+      const adjustZoom=offset=>{
+        const p=getPainter();
+        if(!alive()||!p)return;
+        p.zoomTo(offset?p.zoomLevel()+offset:FOCUS_ZOOM_DEFAULT);
+        syncZoom();
+      };
+      const zoomOut=graphAttrs(button(zoomTools,"−",()=>adjustZoom(-1)),{"aria-label":tr("focusZoomOut"),title:tr("focusZoomOut")});
+      const zoomReset=button(zoomTools,"100%",()=>adjustZoom(0));
+      const zoomIn=graphAttrs(button(zoomTools,"+",()=>adjustZoom(1)),{"aria-label":tr("focusZoomIn"),title:tr("focusZoomIn")});
+      const syncZoom=()=>{
+        const zoom=getPainter()?.zoomLevel()??FOCUS_ZOOM_DEFAULT,percent=FOCUS_ZOOM_STEPS[zoom];
+        const label=tr("focusZoomReset",{percent});
+        zoomOut.disabled=zoom===0;zoomIn.disabled=zoom===FOCUS_ZOOM_STEPS.length-1;
+        zoomReset.textContent=percent+"%";graphAttrs(zoomReset,{"aria-label":label,title:label});
+      };
+      let restoringCamera=restore;
+      const mountDiagram=()=>{
+        this.rememberDiagram();disposeDiagram(this.holder);canvas.empty();
+        this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
+        const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
+        restoringCamera=null;
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior);
+        if(result)getPainter()?.filter(result);
+        syncZoom();
+      };
+      layoutSelect(controls,tr,this.layoutMode,value=>{
+        if(alive()&&value!==this.layoutMode&&(value==="overview"||value==="proof")){
+          this.layoutMode=value;mountDiagram();
+        }
+        return this.layoutMode;
+      },"mg-focus-layout");
+      this.keywordControl=graphKeywordControl(controls,tr,keywordSettings,setResult,true);
+      mountDiagram();setResult();
+    } else {
+      canvas.createEl("p",{text:tr("tooDense")});
+      const ids=[...g.depths.keys()], list=canvas.createDiv(), nav=canvas.createDiv({cls:"mg-controls"});
+      let page=0;
+      const paginate=()=>{
+        list.empty(); nav.empty();
+        const size=40,pages=Math.ceil(ids.length/size);
+        for(const id of ids.slice(page*size,(page+1)*size)){
+          const n=this.index.nodes.get(id), row=list.createDiv({cls:"mg-controls"});
+          button(row,(n?.title||id)+tr("depthSuffix",{depth:g.depths.get(id)}),()=>select(id));
+        }
+        if(page>0) button(nav,tr("previousPage"),()=>{page--;paginate();});
+        nav.createSpan({text:`${page+1} / ${pages}`});
+        if(page+1<pages) button(nav,tr("nextPage"),()=>{page++;paginate();});
+      };
+      paginate();
+    }
+    show(restore?.readTop);
+    if((this.mode==="before"||this.mode==="all")&&root?.deps.length>30){
+      const details=graphCol.createEl("details");
+      details.createEl("summary",{text:tr("dependenciesTitle",{count:root.deps.length})});
+      const group=details.createDiv(), nav=details.createDiv({cls:"mg-controls"});
+      let page=0;
+      const build=()=>{
+        group.empty();nav.empty();
+        const pages=Math.ceil(root.deps.length/20);
+        for(const id of root.deps.slice(page*20,(page+1)*20)){
+          const node=this.index.nodes.get(id);
+          button(group.createDiv({cls:"mg-controls"}),node?.title||id,()=>select(id));
+        }
+        if(page>0) button(nav,tr("previousDependencies"),()=>{page--;build();});
+        nav.createSpan({text:`${page+1} / ${pages}`});
+        if(page+1<pages) button(nav,tr("nextDependencies"),()=>{page++;build();});
+      };
+      build();
+    }
+    if(this.index.errors.length) {
+      const details=content.createEl("details");
+      details.createEl("summary",{text:tr("indexIssues",{count:this.index.errors.length})});
+      const ul=details.createEl("ul");
+      for(const err of this.index.errors) ul.createEl("li",{text:err});
+    }
+    if(restore)this.contentEl.scrollTop=restore.hostTop;
+  }
+  focusNode(id,fromDouble=false){
+    if(this.closed||id===this.root||!this.index?.nodes.has(id))return;
+    const prior=fromDouble&&this.clickOrigin?.id===id?this.clickOrigin:null;
+    const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?.selected??this.selected,
+      left:this.holder?.scrollLeft??0,top:this.holder?.scrollTop??0,
+      zoom:diagramPainters.get(this.holder)?.zoomLevel()??FOCUS_ZOOM_DEFAULT,hostTop:this.contentEl.scrollTop,
+      readTop:prior?.readTop??this.reader?.body.scrollTop??0};
+    this.previous.push(prev);
+    if(this.previous.length>MAX_FOCUS_HISTORY)this.previous.shift();
+    this.root=id;this.selected=id;this.contentEl.scrollTop=0;this.draw();
+  }
+  back(){
+    const p=this.previous.pop();
+    if(!p){this.onExit?.();return;}
+    this.root=p.root;this.limit=p.limit;this.mode=p.mode;this.layoutMode=p.layout;this.selected=p.selected;this.draw(p);
+  }
+  dispose(){this.closed=true;this.revision++;this.index=null;this.keywordControl?.dispose();this.keywordControl=null;this.diagramQueries.clear();disposeDiagram(this.holder);this.holder=null;this.reader?.dispose();this.reader=null;this.contentEl.empty();this.previous.length=0;this.diagramCameras.clear();this.diagramKey=null;}
+}
+class GraphModal extends Modal {
+  constructor(app,getIndex,root,settings){super(app);this.getIndex=getIndex;this.root=root;this.settings=settings;}
+  onOpen(){
+    if(this.graphWindows===null)return;
+    this.modalEl.addClass("mg-modal");
+    this.surface=new NodeGraphSurface(this.app,this.getIndex,this.root,this.contentEl,null,null,this.settings);void this.surface.draw();
+  }
+  onClose(){this.graphWindows?.delete(this);this.graphWindows=null;const surface=this.surface;this.surface=null;surface?.dispose();}
+}

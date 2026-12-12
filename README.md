@@ -1,205 +1,146 @@
 # Math Dependency Prototype
 
-English · [简体中文](README.zh-CN.md) (family-tree walkthrough)
+English · [简体中文](README.zh-CN.md) · [Try the example](#try-the-example) · [Write your own](#write-your-own) · [Settings](#settings) · [Changelog](CHANGELOG.md)
 
-**Math Graph helps you understand how the ideas, results, and tasks in your notes fit together.** Follow what something depends on, see what uses it, and tell prerequisites apart from material that’s simply related.
+**See what depends on what, even within a single note.** Obsidian’s built-in Graph view shows links between notes. This plugin lets you connect specific passages inside those notes. If one proof uses two lemmas under the same heading, you can see both arrows without splitting the lemmas into separate files.
 
-[Obsidian’s built-in Graph view](https://obsidian.md/help/plugins/graph) shows **which notes link to each other**. Math Graph shows **how specific pieces of content are related**. A heading can be its own node, even when several nodes share one Markdown file. The graph follows the relationships you record, so a reference doesn’t automatically become a prerequisite. Click a node to read its section without leaving the graph.
+## Dinner at 7
+
+It’s 6:45. The pasta is ready. The table is bare and the playlist is empty. **What’s holding up dinner?**
+
+```text
+Cook pasta     ──▶ Serve dinner ◀── Set the table
+                        ┊
+                  Pick a playlist
+```
+
+Set the table. The music can wait. A **solid arrow** points from a prerequisite to the result that needs it. A **dashed line** marks a reference, not a requirement. You decide which is which. The plugin doesn’t infer dependencies just because two passages link to each other.
+
+> **Upgrading from 0.7.x?** Version **0.8.0** uses a new note format (v1). Older `math-dependency` code blocks and bare range markers stay in your notes but won’t appear as nodes. There’s no automatic conversion. Keep your previous build and test on copies. [Compatibility and rollback](docs/compatibility.md)
 
 ## Install
 
-In Obsidian, go to **Settings → Community plugins → Browse** and search for **Math Dependency Prototype**. Choose **Install**, then **Enable**. For updates, use **Check for updates**.
+In Obsidian **1.5.0 or later**, go to **Settings → Community plugins → Browse** and search for **Math Dependency Prototype**. Install and enable it. If you used the separate experimental frame plugin, disable it first.
 
-If the update is not offered yet, or if you prefer a manual installation, download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases/latest). Put all three in the same vault folder, `.obsidian/plugins/math-dependency-prototype/`, and enable the plugin. If your vault uses a custom configuration folder, use it in place of `.obsidian`. The plugin declares Obsidian 1.5.0 as its minimum version.
+For manual installation, download `main.js`, `manifest.json` and `styles.css` from the **same [GitHub release](https://github.com/I0amLK/Math-graph-plugin/releases)**. Put them in `.obsidian/plugins/math-dependency-prototype/` inside your vault, restart Obsidian and enable the plugin. [Building from source](docs/BUILDING.md)
 
-## Choose a graph
+For English commands, go to **Settings → Math Dependency Prototype → 界面语言 (Interface language)** and choose **English**. The default is Simplified Chinese. Reopen any existing graphs after switching. Open the command palette with `Cmd+P` on macOS or `Ctrl+P` on Windows/Linux.
 
-Open a Markdown note and click **Graph** in Obsidian’s ribbon, or choose **Graph…** in the note’s file menu. The launcher offers views for that note, not whichever tab happens to be active. In the editor, it can offer the node under the cursor when it can identify that node. Opening the menu alone does not read notes or build a graph.
+## Try the example
 
-| View | What it shows |
-| --- | --- |
-| **Node graph** | A focused node, its prerequisites, uses, and auxiliary connections. Choose a relationship tab and follow up to the nearest 30 nodes. |
-| **Note graph** | Annotated nodes and relationships inside one Markdown file, without a `paper_id` (up to 150 nodes). |
-| **Note neighbourhood** | One-hop connections, with up to 30 nodes and 180 edges. **Show ordinary wiki links** adds dotted links; it does not turn them into proof dependencies. |
-| **Paper graph** / **Cross-paper graph** | A `paper_id` group (up to 150 nodes), or a smaller view of relationships between papers (up to 38 nodes). |
-| **Whole-group graph…** | Annotated nodes in a folder you choose, or in notes carrying an existing Obsidian tag. The view supports up to 1,800 nodes, 12,000 relationships, and 128 groups. No extra note or Base is required. |
+![Illustration of four dinner tasks, with two solid prerequisites and a dashed optional reference](examples/readme/dinner-at-seven.png)
 
-The Canvas overview groups related nodes spatially. Choose **Layout → Proof tiers** to read dependencies in layers. **Full screen graph** enlarges an overview without losing your place; select **Exit full screen** or press Esc to return. Clicking a node shows its section in the graph’s reader. Use **Open note in a tab** to switch to the source note. If the heading is repeated in that note, the plugin opens the note without choosing an ambiguous section.
+*HTML illustration, not an Obsidian screenshot.* Save the [interactive walkthrough](examples/readme/dinner-at-seven.html) using GitHub’s **Download raw file** button and open it in a browser.
 
-Use **Filter graph** to show matches by full title, node ID, or annotation tag. **Include directly linked nodes** keeps immediate context; it does not invent shortcuts through hidden nodes. **Clear keyword** restores the prior graph view, without changing type filters or chapter folds.
+1. Save the original Markdown files [Dinner at 7](examples/readme/Dinner%20at%207%20-%20README%20Demo.md) and [Grocery List](examples/readme/Grocery%20List%20-%20README%20Demo.md) in the same folder. Keep their filenames. Use one copy per vault so the marked passages have unique IDs.
+2. Open the dinner note. Choose **Graph → Note graph** in the ribbon or run **Open current note graph**. Expect **four nodes, two solid arrows and one dashed line**. If the dashed line is hidden, click **Show auxiliary edges**.
+3. Click **Serve dinner**. The reader beside the graph shows **Incoming · prerequisites (2)** and **Other links (1)**. Double-click to focus on the task. Switch between **Prerequisites** and **Related**. Focus on **Cook pasta** and choose **Dependents** to see the relationship from the other end.
+4. Return to the note. Run **Open note neighborhood** and choose **Show ordinary wiki links**. The grocery list appears here because the introduction links to it. It isn’t a fifth task or a prerequisite.
 
-In a whole-group graph, **Ranked nodes** searches and jumps to a node rather than filtering the graph. **Proof uses** starts with direct uses. Choose up to two or three steps to count distinct downstream results, or select **Total connections** to include incoming and outgoing relationships of all typed relationships in the scope. Ranking counts use the full scope and do not change when you fold a chapter or filter the view.
+The sample already has block IDs such as `^dinner-cook` so you can try an existing block link. You don’t need to enter these IDs or set up a type to read the example.
 
-Solid proof arrows point from **prerequisite to result** in both overview and focused views. The read-only API still reports proof edges as result → prerequisite. See the [changelog](CHANGELOG.md) for changes by release.
+## Write your own
 
-## Example: Dinner at 7
+Start in an empty note. If you also loaded the example, choose targets **from your new note** when names repeat.
 
-Your dinner note links to the grocery list. Obsidian’s graph shows that link. Math Graph answers a different question: **What needs to happen before we can serve?** Buy groceries, prep the ingredients, and cook, in that order. Set the table in parallel. The playlist is related, but it can wait.
+### 1. Give tasks a color
 
-![Dinner at 7 overview: the cooking chain and setting the table are prerequisites for serving, while the dotted playlist link is optional](examples/readme/whole-plan-after.png)
+In plugin settings, open **Node types → Manage types → Add type**. Enter `task` as **Type key**, `Task` as **Display name** and choose blue (`#2563EB`) as **Color**. Click **Save**. If `task` exists, edit it instead.
 
-*The finished Math Graph overview. The solid arrows show what needs to happen before dinner.*
+This gives you a reusable choice in the type picker and colors those nodes in the graph. It does **not** create a task. For math, you can skip setup and use the built-in **Lemma** and **Theorem** types.
 
-## Quick start: Dinner at 7
+### 2. Mark the four tasks
 
-### 1. Open the finished plan
+```markdown
+## Before the guests arrive
 
-Install the plugin using the steps above. The screenshots show the earlier 0.7.19 interface; the current layout and some buttons look different.
+Cook pasta
 
-Save [Dinner at 7](examples/readme/Dinner%20at%207%20-%20README%20Demo.md) and [Grocery List](examples/readme/Grocery%20List%20-%20README%20Demo.md) in the same folder in your vault. Keep the filenames and use only one copy of the example per vault; node IDs must be unique. Select **Interface language → English** to match the buttons below. The dinner note uses explicit types, so you do not need to change how headings are classified.
+Set the table
 
-With **Dinner at 7** open, choose **Graph → Paper graph** in the ribbon. You can also right-click the Markdown file and choose **Graph… → Paper graph**, or use **Open current paper graph** from the command palette. The note’s `paper_id: demo-dinner-at-seven` puts its six sections in one group. “Paper” is the plugin’s name for a group, not a requirement to use an academic paper. You can give several notes the same `paper_id` to view them together. A single node’s graph needs no `paper_id`.
+Pick a playlist
 
-The overview draws solid arrows in the order work needs to happen: **Buy groceries → Prep ingredients → Cook dinner → Serve dinner**. **Set the table → Serve dinner** is a parallel branch. The playlist is linked by a dashed line and doesn’t block dinner.
-
-![The Dinner at 7 note has paper_id set to demo-dinner-at-seven](examples/readme/paper-id.png)
-
-![The Obsidian command palette shows Open current paper graph and other Math Dependency Prototype commands](examples/readme/open-current-paper-graph.png)
-
-### 2. See how one relationship is recorded
-
-Switch to **Editing view**. Under **Prep ingredients**, you’ll find:
-
-```math-dependency
-id: MGP-DINNER-PREP
-title: Prep ingredients
-kind: task
-depends_on: [MGP-DINNER-BUY]
+Serve dinner
 ```
 
-The last line means **Prep ingredients requires Buy groceries**. Use `depends_on` for direct prerequisites and `related_to` for optional links like the playlist. Don’t list indirect prerequisites: the graph follows the chain for you. Tags and ordinary Obsidian links never become prerequisites. Ordinary wiki links appear only in the neighborhood view when you turn them on.
+In Editing view, select the full **Cook pasta** paragraph. Right-click **Create node or adjust range** and choose **Task · task**. Repeat for each remaining task separately. Leave the heading out.
 
-Place each block under a distinct heading. Only `id` is required: it identifies the node across the vault. The heading locates the source text, `title` supplies the display name, and `kind` is optional.
+**One frame is one node.** The plugin generates an ID and derives the title from the first line. You don’t fill in a node form or add a native block anchor (`^…`). Run **Open current note graph** now: you should see **four nodes and no edges**.
 
-![The Buy groceries and Prep ingredients sections show separate annotations and an explicit dependency](examples/readme/buy-and-prep-markup.png)
+A statement can span multiple paragraphs and complete display equations. Begin with text, include each formula in full and keep a separate proof outside. To resize a frame, select the desired complete paragraphs overlapping just that frame and run the same command. Its ID and relationships stay the same.
+
+### 3. Tell the graph what dinner needs
+
+Put **one cursor at the end of Serve dinner**. Run **Add graph relationship**. Start on the result, even though the arrows point **toward** it. For each subsequent command, return the cursor to plain text in the same frame, outside any link.
+
+| Step | Choose | Target | Result |
+| --- | --- | --- | --- |
+| 1 | **This node uses the target (target → this node)** | Cook pasta | A solid arrow. With the default settings, a wiki link appears at the cursor and a native block anchor is added to **Cook pasta**. |
+| 2 | Turn off **Insert a wiki link when adding a relationship** in plugin settings. Run the same command and choose the same relationship. | Set the table | A second solid arrow. No new link or anchor. |
+| 3 | Run **Add graph relationship** and choose **Reference (dashed, not a proof dependency)**. | Pick a playlist | A dashed line. The playlist doesn’t count as a prerequisite. |
+
+Run **Open current note graph** again. You now have **three relationships but just one wiki link**. You only recorded each relationship once. Turn the insertion setting back on if you want links next time.
+
+### 4. Use the keyboard
+
+- **Mark a statement:** With Vim key bindings enabled, press `V` for line selection and extend with `j` or `k`. Keep the selection active and run **Create node or adjust range** from the command palette. You can assign it a shortcut in **Settings → Hotkeys**.
+- **Register an existing link:** If you already wrote a wiki link to a specific marked block, put the cursor **inside** the link, not after `]]`. Run **Register wiki link at cursor as direct dependency** or press **Cmd+Option+Shift+D** on Mac (**Ctrl+Alt+Shift+D** on Windows/Linux). Press all four keys together. This registers the dependency without rewriting the link, even with automatic insertion off. If asked, choose the result that uses it. A link to the unmarked grocery list won’t work.
+
+### 5. Turn a recurring task into a snippet
+
+In plugin settings, open **Node types → Manage types → Node templates → Manage templates → Add template**.
+
+| Field | Value |
+| --- | --- |
+| Template name | Dinner task |
+| Node type | Task · task |
+| Statement inside the frame | `${1:Wash the dishes}` |
+| Text after the frame (optional) | `Notes:` |
+
+Save it. Put one cursor on a blank line **outside** any frame, with nothing selected. Run **Insert graph node template** and choose **Dinner task**. You get a fifth, independent node. **Wash the dishes** is selected for you to replace, and **Notes:** stays outside the frame. The graph title uses the template name and a short unique suffix.
+
+With no selection, **Create node or adjust range** opens the same picker. Use a single `${1:your text}` for selected text or `{{cursor}}` for a caret, not both. The built-in **Lemma + proof** template starts the proof outside the frame. Writing the proof doesn’t automatically register its dependencies.
+
+## Settings
+
+| Setting | What changes |
+| --- | --- |
+| **Node types → Manage types** | Rename or recolor a type in the graph. The stored key stays the same. Removing its display override doesn’t delete existing tasks. |
+| **Connection names → Edit names** | Try **Direct dependency** → “Required step” and **Note / comparison** → “Optional”. These are display labels only. The relationship picker, arrows and counts stay the same. |
+| **Insert a wiki link when adding a relationship** | On by default. Off means graph records only, with no new body link or native anchor. Existing links stay in place. |
+| **Show range frames in Reading view** | On by default. The reading outline follows the theme. The editor frame stays gray. Toggling it doesn’t change the graph or your text. |
+| **Graph preview → Preview graph** | Opens the paper graph if the current note has marked nodes and a `paper_id`. Otherwise it opens the only node or lets you pick one from this note. |
+| **Math preset → Apply** | Sets math labels for dependencies and examples, preserving custom names. **Recognize math types from headings** is a separate fallback for missing types. A heading alone never creates a node. |
+
+## Which graph should I open?
+
+- **One statement:** Put the cursor in a frame and choose **Graph → Node graph · Serve dinner**. Before the first lookup, you may see **Inspect node at cursor…**.
+- **One note:** **Note graph** shows its marked passages. **Filter graph** searches titles, IDs and node tags. **Note neighbourhood** also lets you follow one-hop connections beyond the note.
+- **Several notes in the same project:** Give them the same `paper_id` property, then run **Open current paper graph**. **Cross-paper graph** follows explicit relationships between projects.
+- **A book or collection:** **Whole-group graph…** lets you choose a folder containing this note or a tag on it. Compare **Proof uses** at depth 1 to see which result other proofs use most. Each distinct dependent counts once, not once per mention.
+- **Sections:** Use **Chapter links** in a paper or whole-group graph. A paper groups by H1–H2 headings. A whole group starts with `paper_id` and can switch to **Sections (H1–H2)**. All dinner tasks share a section, so there are no cross-section arrows. Choose **Back to blocks** to see individual tasks again.
+
+**Working with long notes?** Note and paper overviews each support up to 150 nodes. For a larger collection, use **Whole-group graph…** (up to 1,800 nodes, 12,000 relationships and 128 groups) or focus on one result.
 
 <details>
-<summary>Creating a node in your own note</summary>
+<summary>Optional: the dinner example’s paper ID and command</summary>
 
-In an unannotated section, run **Insert graph node template** with the cursor in the section. The dialog suggests a stable ID and a display title. The sample below shows the optional node type; 0.7.19 also offers an optional remark.
+The sample already has `paper_id: demo-dinner-at-seven`. You don’t need this property for a single note. These screenshots show the property and command, not the full command list.
 
-![The Insert graph node template dialog shows a suggested ID, display title and optional node type](examples/readme/insert-node-template.png)
+![Dinner at 7 with the paper_id property set to demo-dinner-at-seven](examples/readme/paper-id.png)
+
+![Open current paper graph in the command palette](examples/readme/open-current-paper-graph.png)
 
 </details>
 
-To try **Add graph relationship**, remove only the playlist’s `related_to:` line from **Serve dinner** in the supplied demo note. Put the cursor in that section’s prose in Editing view, run the command, then choose **Reference (dashed) → Pick a playlist**. It restores the relationship and inserts an Obsidian link if the section doesn’t already contain the matching link. Both nodes must already exist. For a prerequisite, choose **Direct dependency (solid)** instead.
+## When the graph and the note look different
 
-### 3. Read a section without losing your place
+**Why is there an arrow but no wiki link?** Graph relationships use IDs stored in paired HTML comments around each passage. A native block anchor is for linking to a specific block. When automatic insertion is on, the plugin reuses a verified anchor or adds one if safe. It won’t duplicate an existing matching link. If it can’t safely place the link or verify the anchor, you can still record the relationship alone.
 
-In **Reading view**, select **View node graph · MGP-DINNER-PREP** below **Prep ingredients**. Choose **Prerequisites → 1 level** to see **Buy groceries**. Click the groceries node to read its section while **Prep ingredients** stays in focus.
+**Will this edit another note?** If a target in another note needs a new anchor, the plugin asks before writing it. Choose **Record the relationship only; leave the other note unchanged** to avoid that edit. If you approve the anchor, Undo in the source note **won’t remove it from the target**.
 
-Then open **View node graph · MGP-DINNER-SERVE** under **Serve dinner**. **1 level** shows cooking and setting the table. **Nearest 30 nodes** follows the chain farther to prep and groceries. **Related** shows the playlist instead. The focused graph uses the same visual direction as the overview: solid arrows point from what a task requires to the task itself.
+**How do I return to the original passage?** Click the node and choose **Open note in a tab**. This uses the frame, not a wiki link. If Reading view hasn’t rendered the start of the passage, the note may open without scrolling to it.
 
-Double-click a node on desktop, or select it and use **Focus this node**, to put it at the center. Use **Back to previous focus** to return.
+**The gray frame returned after Redo but Reading view is missing it.** This is a known issue in 0.8.0. Close and reopen that note. Don’t create a second node to restore the outline.
 
-![The Prep ingredients local graph shows Buy groceries as its prerequisite, with the source reader beside the graph](examples/readme/prep-local-graph-and-source.png)
-
-*Older focused-view screenshot. The current arrows point from Buy groceries to Prep ingredients.*
-
-### 4. Make the plan easier to scan
-
-Without custom display types, the dinner nodes start gray. In **Settings → Math Dependency Prototype**, open **Node types → Manage types → Add type** to give each role a name and a color:
-
-| Type key | Display name | Example color |
-| --- | --- | --- |
-| `task` | Task | `#2563EB` |
-| `milestone` | Milestone | `#15803D` |
-| `extra` | Optional | `#7C3AED` |
-
-Next, open **Connection names → Edit names**. Change the label for `depends_on` (**Direct dependency** or **Proof dependency**) to **Requires**. Change **Note / comparison** (`related_to @note`) to **Nice to have**, then click **Save**.
-
-Reopen the whole plan: the node colors distinguish tasks, the serving milestone, and the optional playlist. The solid-line legend now says **Requires**; the dashed legend still groups all auxiliary connections. To see **Nice to have** by name, reopen the local graph for **Serve dinner** and select **All connections**. Both names appear in the relationship summary.
-
-| Before adding custom display types | After setting types and connection names |
-| --- | --- |
-| ![The whole dinner plan before display settings, with gray nodes](examples/readme/whole-plan-before.png) | ![The same plan with colored tasks, milestone and optional nodes, plus the Requires legend](examples/readme/whole-plan-after.png) |
-
-These settings apply to this vault. They don’t edit the note, reverse arrows, or turn the playlist into a prerequisite. For an overview that’s crowded, try **Node spacing**, **Tidy layout**, or the type filters.
-
-## Settings reference
-
-Open **Settings → Math Dependency Prototype**. Changes are stored for the current vault. Reopen any graphs or rendered notes that are already open to apply display changes. Settings do not rewrite node annotations.
-
-### Interface language
-
-Choose **简体中文** (the default) or **English**. This changes the plugin’s interface and its built-in labels. Note titles, text, tags, and your custom labels are not translated.
-
-### Math defaults and heading recognition
-
-**In 0.7.16 and later:** All notes use the same **Node types** and **Connection names** settings. **Math preset → Apply** fills in math terminology for dependencies and examples that do not have custom names. It does not change node colors or turn on heading recognition. **Recognize math types from headings** is a separate switch; it only affects nodes without an explicit `kind`. Updating from an earlier version preserves the existing heading behavior and custom types and names.
-
-**In 0.7.11:** The **Display preset** menu still offers two options.
-
-- **Mathematics (legacy styles)** is the default. It honors explicit types, including custom ones. Without an explicit `kind`, it also tries to recognize types such as Theorem or Lemma from the start of a heading or title.
-- **General (no inference from headings)** honors the same explicit types but puts nodes without `kind` into gray **Other**, regardless of their titles. If an older note relied on a heading like “Theorem 1,” keep **Mathematics** or set `kind: theorem` explicitly to keep its type and color under **General**. The preset applies across the whole vault.
-
-### Node types
-
-Use **Manage types → Add type** to add a custom type, or **Edit** to change an existing type’s appearance. A vault can have up to 64 custom types.
-
-| Field | Rules |
-| --- | --- |
-| **Type key** | 1–32 characters. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, or hyphens. Keys are unique and cannot be renamed. `unknown` is reserved. |
-| **Display name** | 1–40 characters. This is the label used in the graph legend, not a note heading. |
-| **Color** | Choose a color or enter `#` followed by six hexadecimal digits. New types start with `#3B82F6`. Select **Save** to apply it. |
-
-| Built-in key | English label | Default color |
-| --- | --- | --- |
-| `theorem` | Theorem | `#3B82F6` |
-| `lemma` | Lemma | `#8B5CF6` |
-| `proposition` | Proposition | `#0891B2` |
-| `corollary` | Corollary | `#21A166` |
-| `definition` | Definition | `#C88A14` |
-| `example` | Example | `#EB6934` |
-| `remark` | Remark | `#788396` |
-
-**Restore default** is available for built-in types with an override. **Remove display override** is available for saved custom types. For example, removing the Task override leaves `kind: task` in the notes; the graph displays the key `task` in gray until you add or restore its display rule. The unclassified **Other** color (`#9AA3AD`) is not editable.
-
-### Connection names
-
-Select **Edit names** to change how connections are labeled.
-
-| Annotation | Mathematics default | General default | Meaning |
-| --- | --- | --- | --- |
-| `depends_on` | Proof dependency | Direct dependency | A direct prerequisite, such as prepping before cooking. |
-| Bare ID or `@related` in `related_to` | Related | Related | A general association. |
-| `@method` in `related_to` | Method reuse | Method reuse | A reused method, not a prerequisite. |
-| `@note` in `related_to` | Note / comparison | Note / comparison | A reference or supporting note, such as the optional playlist. |
-| `@example` in `related_to` | Worked example | Example | Illustrative material. |
-
-Names can be 1–40 characters long. Clear a name and select **Save** to return to the standard label in 0.7.16, or the active preset’s label in 0.7.11. Renaming changes labels in the interface, not note fields, arrow direction, traversal, or API types. Dashed edges still share the **Auxiliary connections** legend.
-
-### Graph preview
-
-Select **Preview graph** and the plugin uses the following scope:
-
-| Current context | Preview result |
-| --- | --- |
-| Current note has valid nodes in a `paper_id` group | A paper graph preview, with that group selected if available. Choose another group under **Paper**, select **Show cross-paper graph** or **Back to single paper**, or use **Open in tab**. |
-| Current note has one valid, ungrouped node | That node’s local graph. |
-| Current note has several valid, ungrouped nodes | A node picker for that note. Choose the section you want to explore. |
-| No current note, or no valid nodes in it | The whole vault is used as a fallback: one node opens directly; multiple nodes open a picker. If the vault has none, the plugin reports that no valid nodes have been indexed. |
-
-## Optional: Add a remark
-
-In 0.7.17 or later, add one `remark:` line when a section needs a source locator or extra context. For example: `remark: Paper A, p. 12; the proof uses Lemma 2.2 to choose an orthonormal basis.` The dinner notes need no remark because the reasons are already in the prose. Leave it blank or omit it if you have nothing to add.
-
-A remark belongs to the node and appears in the source reader. It does not create any links. Older notes with `source` or `evidence` are read without rewriting them: if there is no explicit remark, their legacy text is shown together as the remark. API v2 returns node `remark` rather than separate source or edge-evidence metadata. The API edge `source` still means the source node ID.
-
-## Read-only graph queries and AI Skill
-
-The [AI Skill](skills/math-graph-obsidian/SKILL.md) explains how to annotate notes, check evidence, and query the graph. On desktop, with the [Obsidian CLI](https://help.obsidian.md/cli) enabled and the target vault open, replace `YourVault` with the vault name:
-
-```bash
-obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.prepare())'
-obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.status())'
-obsidian vault=YourVault eval 'code=JSON.stringify(globalThis.MathDependencyGraph.query({scope:"node",id:"MGP-DINNER-SERVE",depth:3,relations:"proof"}))'
-```
-
-Wait for `ready: true` before querying. The last line returns the five nodes and four edges in the prerequisite graph; the playlist is excluded. `proof` is the API name for dependency edges, including non-mathematical ones.
-
-## Data access and license
-
-Math Dependency Prototype runs locally, without an account, network requests, or telemetry. To find relationships across notes, it enumerates Markdown files in the current vault and reads them through Obsidian’s Vault API. It indexes the headings and graph annotations it needs. The optional wiki-link display reads Obsidian’s local link metadata. The plugin does not upload note contents or access files outside the vault. Browsing a graph is read-only. The editor commands insert or update annotations only when you invoke them.
-
-[MIT license](LICENSE).
+The plugin works locally. [AI Skill and record format](skills/math-graph-obsidian/SKILL.md) · [MIT license](LICENSE)
