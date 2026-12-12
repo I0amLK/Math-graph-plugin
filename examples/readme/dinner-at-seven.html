@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="An interactive README illustration of four passages in a dinner note. Not a screenshot or a running Obsidian plugin.">
+<title>Dinner at 7 · Math Dependency Prototype</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f8f3;color:#18332c;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;line-height:1.5}button,select{font:inherit;color:inherit;cursor:pointer}button{border:0;background:transparent}button,select,.control{min-height:42px;border-radius:10px;font-size:14px;font-weight:550}button:not(:disabled):hover{background:#e0eee7}button:focus-visible,select:focus-visible{outline:3px solid #476ac4;outline-offset:3px}button:disabled{cursor:default;opacity:.48}svg{display:block;width:100%;height:auto}p,h1,h2,h3{margin:0}h2{font-size:19px;line-height:1.28;letter-spacing:-.02em}h3{font-size:21px;line-height:1.35;letter-spacing:-.02em}[hidden]{display:none!important}.shell{max-width:1250px;margin:0 auto;padding:0 34px 20px}.bar,.brand,.top,.between,.switch,.tabs,.legend,.language,.line,.foot{display:flex;align-items:center}.between,.bar,.top,.foot{justify-content:space-between;gap:12px}.bar{padding:20px 0;border-bottom:1px solid #d6dfd8}.brand{gap:10px;font-weight:650;letter-spacing:-.02em}.brand svg{width:25px}.language{gap:14px}.quiet,.foot,.hint{font-size:13px;color:#50665e}.language button{padding:4px 15px;border:1px solid #c4d0c8}.top{padding:28px 0;gap:25px}.kicker{font-size:12px;letter-spacing:.14em;color:#336d5b;font-weight:700}.top h1{font-family:Georgia,"Iowan Old Style","DejaVu Serif",serif;font-weight:400;letter-spacing:-.045em;font-size:clamp(44px,5.4vw,66px);line-height:1.1;margin:5px 0 12px}.lead{font-size:17px;max-width:640px}.tabs{padding:5px;background:#e8ede6;border-radius:14px;gap:3px;align-self:flex-end}.tabs button{padding:10px 15px;display:flex;align-items:center;gap:7px;white-space:nowrap}.tabs button span:first-child{font-size:11px;color:#486359}.tabs button[aria-pressed=true]{background:white;box-shadow:0 2px 4px #0d352011;color:#0f5444}.work{display:grid;grid-template-columns:40% 60%;background:white;border:1px solid #cad8cf;border-radius:23px;overflow:hidden;box-shadow:0 5px 15px #20383005}.note,.map{padding:28px 30px;min-width:0}.note{border-right:1px solid #d6e1da}.note h2{font-family:Georgia,"DejaVu Serif",serif;font-size:29px;font-weight:400;margin:11px 0 5px;letter-spacing:-.025em}.intro{font-size:15px;color:#50665e;margin:0 0 19px}.fakeLink{color:#1b6054;text-decoration:underline;text-underline-offset:3px}.markset{display:grid;gap:10px;margin-top:15px}.mark{border:1.5px solid #c5d0cd;background:white;text-align:left;padding:12px 14px;width:100%;display:block}.marked{border-color:#abbfb8}.raw{border-color:#e4e8e6;border-style:dashed}.mark b{font-size:16px;font-weight:600;line-height:1.25}.mark small{font-size:11px;font-weight:550;display:block;color:#46665c;letter-spacing:.05em}.mark p{font-size:13px;line-height:1.5;font-weight:400;color:#4c645b;margin:5px 0 0}.mark[aria-pressed=true]{background:#eef7ef;box-shadow:inset 0 0 0 1px #367960;border-color:#367960}.map{background:#f6faf7;display:flex;flex-direction:column}.switch{gap:2px;padding:3px;background:#e3ece6;border-radius:10px}.switch button{font-size:13px;min-height:35px;padding:7px 12px}.switch button[aria-pressed=true]{background:white;color:#15574a;box-shadow:0 1px 5px #194d3212}.scene{position:relative;display:flex;align-items:center;justify-content:center;flex:1;min-height:300px;margin:12px -8px 6px;background-image:radial-gradient(#cfdfd6 1px,transparent 1px);background-size:17px 17px;border-radius:14px}.scene svg{max-width:695px}.scene #empty{padding:22px;background:#f6faf7;color:#50665e;font-size:18px;max-width:360px;text-align:center}.legend{gap:20px;justify-content:center;flex-wrap:wrap;padding:7px 0 20px;font-size:13px}.legend span{display:flex;gap:9px;align-items:center}.legend i{position:relative;width:25px;height:0;border-top:2.5px solid #146d54}.legend i.arr:after{content:"";position:absolute;right:-1px;top:-5px;border:4px solid transparent;border-left:7px solid #146d54;border-right:0}.legend i.dash{border-top:2.5px dashed #795098}.card{border:1px solid #d5e0d8;background:#fff;padding:16px 19px;border-radius:15px}.card h3{font-size:17px}.card p{font-size:14px;color:#495e56;margin-top:4px}.start,.go{background:#154e41;color:white;display:inline-flex;gap:10px;align-items:center;justify-content:center;padding:9px 18px;white-space:normal}.go{margin-top:12px}.start:not(:disabled):hover,.go:not(:disabled):hover{background:#1c6754}.line{align-items:flex-end;flex-wrap:wrap;gap:9px;margin-top:11px}.line .go{margin:0}.line label{display:grid;gap:4px;font-weight:550;font-size:13px;color:#4d625b;max-width:100%}.line select{background:white;padding:8px 11px;border:1px solid #b9ccc1;max-width:100%;color:#18332c}.count{font-size:14px;color:#416357;font-weight:500;margin:0}.foot{margin:20px 0}.foot p{max-width:78ch}.map h2{font-size:18px}.label{color:#50665e;font-size:14px}.skip{font-size:13px;color:#336d5b;font-weight:600;text-decoration:underline;text-underline-offset:3px;min-height:35px}.caption{margin:9px 0;color:#50665e;font-size:13px}.steps{font-size:14px;color:#3a5449;line-height:1.7;margin:12px auto;max-width:96ch}.steps summary{cursor:pointer;font-weight:600;color:#245a4e;padding:4px 0}.steps ol{padding-left:23px}.steps li{margin:8px 0}html[lang=zh-CN] .kicker{letter-spacing:.05em}html[lang=zh-CN] .top h1{letter-spacing:.01em;font-size:clamp(40px,4.6vw,53px)}
+@media(max-width:940px){.shell{padding:0 20px 16px}.top{align-items:flex-start;flex-direction:column;gap:18px}.tabs{align-self:stretch;justify-content:space-between}.tabs button{flex:1;justify-content:center}.note,.map{padding:21px}.work{grid-template-columns:43% 57%}.note h3{font-size:17px}.map h2{font-size:16px}.scene{min-height:240px}.legend{gap:7px 14px}.switch button{padding:6px 9px}.bar{flex-wrap:wrap}.language{gap:8px}}
+@media(max-width:755px){.shell{padding:0 14px 14px}.brand{font-size:14px}.bar{gap:4px;padding:12px 0;display:grid;grid-template-columns:1fr auto}.language{display:contents}.language button{grid-column:2;grid-row:1 / 3}.quiet{grid-column:1;grid-row:2;font-size:11px}.top{padding:18px 0}.top h1{margin:3px 0 7px}.lead{font-size:15px}.tabs{gap:2px;padding:3px}.tabs button span:first-child{display:none}.tabs button{font-size:13px;padding:7px 4px}.work{display:flex;flex-direction:column;border-radius:17px}.note{border:0;border-bottom:1px solid #d5e0d8}.map,.note{padding:17px 15px}.scene{min-height:160px;margin:7px -12px}.map{order:-1;border-bottom:1px solid #d5e0d8}.note{border-bottom:0}.markset{gap:7px}.mark{padding:10px 12px}.foot{align-items:flex-start;flex-direction:column}.legend{padding:4px 0 14px;font-size:12px}.card{padding:13px}.card h3{font-size:16px}.card p{font-size:13px}.top .kicker{font-size:10px}.switch button{font-size:12px;padding:5px 8px}.map h2{font-size:15px}.map .between{gap:7px}.count{font-size:12px}.start{width:100%}.steps{font-size:13px}.line label{display:block}.line select{display:block;margin-top:3px;font-size:13px}.caption{font-size:12px}.line{align-items:flex-end}.go{font-size:13px}.work[data-step="0"] .card{margin-top:14px}}
+@media(max-width:390px){.legend{font-size:11px}.legend i{width:18px}.legend span{gap:6px}.shell{padding:0 9px}.brand{font-size:13px}.quiet{font-size:10.5px}.language button{font-size:13px;padding:4px 10px}.intro{font-size:14px}.map h2{font-size:14px}.tabs button{font-size:12px}}
+@media print{body{background:#fff}.foot .start,.tabs,.steps,.language button{display:none}.shell{padding:8px}.work{box-shadow:none}.top h1{font-size:40px}}
+#passageMap [role=button]{cursor:pointer;outline:0}#passageMap [role=button]:hover>rect{stroke:#367960;stroke-width:3.5}#passageMap [role=button]:focus-visible>rect{stroke:#476ac4;stroke-width:4.5}
+@media(max-width:344px){.switch button{padding-inline:5px}.brand{font-size:12px}.count{font-size:11px}.mark b{font-size:15px}}
+</style>
+</head>
+<body>
+<main class="shell">
+<header class="bar"><div class="brand"><svg viewBox="0 0 28 32" aria-hidden="true"><path d="M4 5 23 16 4 27" stroke="#16624e" fill="none" stroke-width="2.6"/><g fill="#16624e"><circle cx="5" cy="5" r="4"/><circle cx="23" cy="16" r="4"/><circle cx="5" cy="27" r="4"/></g></svg>Math Dependency Prototype</div>
+<div class="language"><span class="quiet" id="disclaimer">HTML illustration · Not an Obsidian screenshot</span><button id="lang" lang="zh-CN" type="button">中文</button></div></header>
+<section class="top"><div><p class="kicker" id="when">6:45 PM · 15 MINUTES TO GO</p><h1 id="title">Dinner at 7</h1><p class="lead" id="lead">The pasta is ready. The table is bare. Can the music wait?</p></div>
+<div class="tabs" id="tabs" role="group" aria-label="Choose a stage"><button type="button" id="step0"><span>01</span><span id="tab0">Mark tasks</span></button><button type="button" id="step1"><span>02</span><span id="tab1">Connect</span></button><button type="button" id="step2" aria-pressed="true"><span>03</span><span id="tab2">Read graph</span></button></div></section>
+<div id="work" class="work" data-step="2">
+<section class="note" aria-labelledby="noteTitle">
+<div class="between"><span class="kicker" id="noteLabel">ONE NOTE</span><span class="count" id="count">4 nodes · 3 relationships</span></div>
+<h2 id="noteTitle">Dinner at 7</h2>
+<p class="intro" id="intro">Four friends are coming over. Check the <span class="fakeLink">grocery list</span> before you leave the store.</p>
+<h3 id="heading">Before the guests arrive</h3>
+<div id="passages" class="markset"></div>
+<p id="tip" class="caption"></p>
+</section>
+<section class="map" aria-labelledby="mapTitle">
+<div class="between"><h2 id="mapTitle">Relationships</h2><div class="switch" id="switch" role="group" aria-label="Compare graph scope">
+<button type="button" id="fileBtn" aria-pressed="false">Files</button><button type="button" id="blockBtn" aria-pressed="true">Passages</button></div></div>
+<div class="scene">
+<svg id="passageMap" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 326" role="group" aria-labelledby="storyTitle" aria-describedby="storyDesc" font-family="Inter,Arial,sans-serif">
+<title id="storyTitle">What needs to happen before dinner?</title><desc id="storyDesc">Cook pasta and Set the table point to Serve dinner. Pick a playlist has a dashed link to Serve dinner and is optional.</desc>
+<g id="edge0"><path d="M265 48C337 48 320 121 395 121" fill="none" stroke="#146d54" stroke-width="3.1"/><path d="M390 113l16 8-16 8z" fill="#146d54"/></g>
+<g id="edge1"><path d="M265 162H396" stroke="#146d54" stroke-width="3.1"/><path d="M390 154l16 8-16 8z" fill="#146d54"/></g>
+<path id="edge2" d="M266 276C340 276 315 204 410 204" fill="none" stroke="#795098" stroke-linecap="round" stroke-dasharray="6 10" stroke-width="3"/>
+<g id="node0" transform="translate(16 11)"><rect width="249" height="74" rx="17" fill="#fff" stroke="#ccd9d5" stroke-width="1.5"/><circle cx="38" cy="37" r="23" fill="#e6f2ed"/><g transform="translate(24 23) scale(.88)" stroke="#0d6a54" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 13h26a13.2 10 0 0 1-26 0ZM10 25h12M11 4Q8 6 11 9m5-7q-3 3 0 7m5-5q-3 2 0 5M6 13q3-5 10-1 6-5 10 1"/></g><text x="73" y="44" font-size="21" fill="#152e29" font-weight="600">Cook pasta</text></g><g id="node1" transform="translate(16 125)"><rect width="249" height="74" rx="17" fill="#fff" stroke="#ccd9d5" stroke-width="1.5"/><circle cx="38" cy="37" r="23" fill="#e6f2ed"/><g transform="translate(24 23) scale(.88)" stroke="#0d6a54" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="16" cy="16" r="9"/><circle cx="16" cy="16" r="5"/><path d="M3 5v22M1 5v6q2 3 4 0V5M30 27V5q-4 4-3 12h3"/></g><text x="73" y="44" font-size="21" fill="#152e29" font-weight="600">Set the table</text></g><g id="node2" transform="translate(16 239)"><rect width="249" height="74" rx="17" fill="#fff" stroke="#ccd9d5" stroke-width="1.5"/><circle cx="38" cy="37" r="23" fill="#f4edf9"/><g transform="translate(24 23) scale(.88)" stroke="#795098" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 23V8l15-4v16M12 12l15-4"/><ellipse cx="7.6" cy="24.3" rx="4.4" ry="3.4" transform="rotate(-23 7.6 24.3)"/><ellipse cx="22.6" cy="21.3" rx="4.4" ry="3.4" transform="rotate(-23 22.6 21.3)"/></g><text x="73" y="44" font-size="21" fill="#152e29" font-weight="600">Pick a playlist</text></g>
+<g id="node3"><rect x="410" y="94" width="212" height="137" rx="22" fill="#114b40"/><g transform="translate(496 117) scale(1.25)" stroke="#cff088" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 21h26M5 21a11 11 0 1 1 22 0M1 24h30l-4 3H5ZM16 7v3m-2-4h4M9 17q1-3 4-3.5"/></g><text x="516" y="193" text-anchor="middle" fill="#fff" font-size="24" font-weight="600">Serve dinner</text></g>
+</svg>
+<svg id="fileMap" style="display:none" viewBox="0 0 640 326" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dinner at 7 links to Grocery List" font-family="Inter,Arial,sans-serif">
+<path d="M160 156H480" stroke="#829894" stroke-width="2.4"/><g transform="translate(20 108)"><rect x="0" y="0" width="273" height="96" rx="16" fill="#fff" stroke="#cadad5" stroke-width="1.6"/><g transform="translate(21 32)" stroke-width="2" fill="none" stroke="#146d54" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h12l6 6v20H7ZM19 3v7h6M11 15h10m-10 5h10m-10 5h7"/></g><text x="70" y="56" font-size="23" font-weight="600" fill="#172d28">Dinner at 7</text></g><g transform="translate(365 108)"><rect x="0" y="0" width="273" height="96" rx="16" fill="#fff" stroke="#cadad5" stroke-width="1.6"/><g transform="translate(21 32)" stroke-width="2" fill="none" stroke="#146d54" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h12l6 6v20H7ZM19 3v7h6M11 15h10m-10 5h10m-10 5h7"/></g><text x="70" y="56" font-size="23" font-weight="600" fill="#172d28">Grocery List</text></g>
+</svg>
+<p id="empty" hidden></p>
+</div>
+<div id="legend" class="legend"><span><i class="arr"></i><span id="required">Prerequisite → result</span></span><span><i class="dash"></i><span id="optional">Optional reference</span></span></div>
+<div class="card" id="card"><div role="status" aria-live="polite" aria-atomic="true"><h3 id="cardTitle">Set the table. The music can wait.</h3>
+<p id="cardBody">Cook pasta and Set the table both point to Serve dinner. The playlist is a reference, not a prerequisite.</p></div>
+<div id="action"></div></div></section></div>
+<noscript><p>HTML illustration only. Turn on JavaScript to try the steps.</p></noscript>
+<footer class="foot"><p id="foot">Switch to Files to see the note link. Choose a passage to see what it needs or where it’s used.</p><button class="start" id="start" type="button">Try from scratch →</button></footer>
+<details id="steps" class="steps"><summary id="commands">How to do this in the plugin</summary><ol id="actual"></ol></details>
+</main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const names=["Cook pasta","Set the table","Pick a playlist","Serve dinner"];
+const descriptions=[
+["Boil the pasta and toss it with tomatoes and fresh basil.","煮好意面，拌入番茄和新鲜罗勒。"],
+["Put out plates, forks and water glasses while the pasta cooks.","煮面时摆好餐盘、叉子和水杯。"],
+["Choose a few songs if there’s time. Dinner can start without music.","有空就挑几首歌，不放音乐也能开饭。"],
+["Wait until the pasta is ready and the table is set.","等意面煮好、餐桌摆好再开饭。"]];
+const labels={
+ disclaimer:["HTML illustration · Not an Obsidian screenshot","HTML 交互示意，非 Obsidian 实机截图"],
+ when:["6:45 PM · 15 MINUTES TO GO","18:45 · 距开饭还有 15 分钟"],
+ title:["Dinner at 7","晚上七点开饭"],
+ lead:["The pasta is ready. The table is bare. Can the music wait?","意面煮好了，餐桌没摆，音乐也没选。还差哪一步才能开饭？"],
+ tab0:["Mark tasks","标框"],tab1:["Connect","建关系"],tab2:["Read graph","看图"],
+ noteLabel:["ONE NOTE","一篇笔记"],heading:["Before the guests arrive","客人到来之前"],
+ mapTitle:["Relationships","关系示意"],fileBtn:["Files","文件"],blockBtn:["Passages","段落"],
+ required:["Prerequisite → result","前提 → 结果"],optional:["Optional reference","普通引用"],
+ commands:["How to do this in the plugin","在插件里如何操作？"],
+ empty:["Select a passage, then choose its type to create a node.","选中一段文字，再选择类型，就能创建节点。"]};
+let lang=0,step=2,mode="passages",selected=3,marked=4,links=3;
+const t=(en,cn)=>lang?cn:en;
+const write=(id,en,cn)=>el(id).textContent=t(en,cn);
+const pressed=(id,v)=>el(id).setAttribute("aria-pressed",String(v));
+function stage(n){
+  step=n;marked=n===0?0:4;links=n===2?3:0;selected=n===0?0:3;mode="passages";draw();
+}
+function walk(){stage(step===2?0:step+1)}
+function clickOn(parent,label,handler,cls="go"){
+ const button=document.createElement("button");button.className=cls;button.type="button";button.textContent=label;button.onclick=handler;
+ parent.append(button);return button;
+}
+function card(head,body){el("cardTitle").textContent=head;el("cardBody").textContent=body;}
+function renderPassages(){
+ const root=el("passages");root.replaceChildren();
+ names.forEach((name,i)=>{
+   const b=document.createElement("button");b.type="button";b.id="p"+i;b.className="mark "+(i<marked?"marked":"raw");
+   const line=document.createElement("span");line.className="between";
+   const title=document.createElement("b");title.textContent=name;line.append(title);
+   const chip=document.createElement("small");chip.textContent=i<marked?"Task":t("PLAIN TEXT","普通正文");line.append(chip);b.append(line);
+   const body=document.createElement("span");body.style.cssText="display:block;font-size:13px;line-height:1.5;font-weight:400;color:#4c645b;margin-top:5px";body.textContent=descriptions[i][lang];
+   if(i===3&&links>0){body.append(t(" For the recipe, see "," 做法见 "));const span=document.createElement("span");span.className="fakeLink";span.textContent=names[0];body.append(span,t(".","。"));}
+   b.append(body);b.setAttribute("aria-pressed",String(i===selected&&mode==="passages"));
+   b.onclick=()=>{selected=i;mode="passages";draw();el("p"+i).focus({preventScroll:true});};
+   root.append(b);
+ });
+}
+function draw(){
+ document.documentElement.lang=lang?"zh-CN":"en";el("work").dataset.step=step;
+ for(const [id,pair]of Object.entries(labels))el(id).textContent=pair[lang];
+ el("tabs").setAttribute("aria-label",t("Choose a walkthrough stage","选择演示步骤"));
+ el("switch").setAttribute("aria-label",t("Compare file and passage graphs","比较文件和段落关系"));
+ el("lang").textContent=t("中文","English");el("lang").lang=lang?"en":"zh-CN";
+ el("intro").innerHTML=t('Four friends are coming over. Check the <span class="fakeLink">grocery list</span> before you leave the store.','四位朋友要来吃饭，离开商店前核对一下<span class="fakeLink">购物清单</span>。');
+ el("count").textContent=t(marked+" node"+(marked===1?"":"s")+" · "+links+" relationship"+(links===1?"":"s"),marked+" 个节点 · "+links+" 条关系");
+ for(let k=0;k<3;k++)pressed("step"+k,k===step);
+ const files=mode==="files";
+ pressed("fileBtn",files);pressed("blockBtn",!files);
+ el("passageMap").style.display=files||!marked?"none":"block";el("fileMap").style.display=files?"block":"none";
+ el("legend").hidden=files||!links;el("empty").hidden=files||marked>0;
+ el("fileMap").setAttribute("aria-label",t("Dinner at 7 links to Grocery List","Dinner at 7 链接到 Grocery List"));
+ write("storyTitle","Dinner tasks","晚餐任务");
+ const arrows=names.slice(0,Math.min(links,2)).map(x=>x+" → Serve dinner").join(". ");
+ el("storyDesc").textContent=names.slice(0,marked).join(", ")+". "+arrows+(links>2?t(". Pick a playlist is optional.","。Pick a playlist 为普通引用。"):"");
+ for(let k=0;k<4;k++){const node=el("node"+k);node.style.display=k<marked?"":"none";
+  if(step===2){
+   node.setAttribute("role","button");node.setAttribute("tabindex","0");node.setAttribute("aria-label",t("Inspect ","查看 ")+names[k]);node.setAttribute("aria-pressed",String(selected===k));
+  } else {for(const attr of ["role","tabindex","aria-label","aria-pressed"])node.removeAttribute(attr)}
+  if(k<3)el("edge"+k).style.display=k<links?"":"none";
+  const chosen=step===2&&selected!==3;
+  el("node"+k).style.opacity=chosen&&k!==selected&&k!==3?".38":"1";
+  if(k<3)el("edge"+k).style.opacity=chosen&&k!==selected?".23":"1";
+ }
+ renderPassages();const action=el("action");action.replaceChildren();
+ const tip=el("tip");tip.hidden=step===2;tip.textContent=step===0?t("Try one task at a time. The heading stays outside the frame.","每次只框一个任务，标题留在框外。"):t("Add each relationship from Serve dinner, the result.","从结果 Serve dinner 开始，逐条建立关系。");
+ el("start").textContent=step===2?t("Try from scratch →","从头试一次 →"):step===0?t("Skip to connections →","跳到建关系 →"):t("See completed graph →","查看完整示意图 →");
+ if(files){
+  card(t("Which notes link to each other?","笔记链接到了哪里？"),t("The dinner note links to the grocery list. A file graph can show that link, but not which of the four tasks inside Dinner at 7 must come first.","晚餐笔记链接到了购物清单。文件关系图能显示这条链接，却看不出晚餐笔记里的哪几件事必须先完成。"));
+  clickOn(action,t("See the tasks →","查看四项任务 →"),()=>stage(2));
+ }else if(step===0){
+  if(marked===4){card(t("Four nodes. No relationships yet.","四个节点，还没有关系。"),t("Marking a passage identifies it. It doesn’t guess which task needs which.","标框只确定内容范围，插件不会猜测任务之间的依赖。"));clickOn(action,t("Connect the tasks →","开始建立关系 →"),()=>stage(1));}
+  else if(selected!==marked){card(t("Try the next passage","回到下一项任务"),t("This guided example goes in order. In your own notes, mark tasks in any order.","这个演示按顺序标框。自己写笔记时可以自由选择顺序。"));clickOn(action,t("Select ","选中 ")+names[marked],()=>{selected=marked;draw()});}
+  else{
+   card(t("Selected: ","已选中：")+names[selected],t("Choose Task to turn this passage into a node. No ID field or block anchor is needed.","选择 Task 把这段变成节点，无需另填 ID 或添加原生块锚点。"));
+   clickOn(action,t("Mark as Task · task","标为 Task · task"),()=>{marked++;selected=Math.min(marked,3);draw();el("action").querySelector("button")?.focus({preventScroll:true});});
+  }
+ }else if(step===1){
+  if(selected!==3){card(t("Start with the result","从结果出发"),t("Choose Serve dinner, then tell the graph what it needs.","选择 Serve dinner，再指出开饭要用到哪些前提。"));clickOn(action,t("Select Serve dinner","选中 Serve dinner"),()=>{selected=3;draw()});}
+  else if(links===3){card(t("Three relationships, one added wiki link.","三条关系，只新增了一条双链。"),t("The table matters. The playlist is optional.","摆桌是开饭的前提，选歌只是相关事项。"));clickOn(action,t("Read the graph →","查看关系图 →"),()=>stage(2));}
+  else{
+   const k=links,kind=t(k===2?"Reference":"Direct dependency",k===2?"普通引用":"直接依赖");
+   card(t("Serve dinner · "+kind,"Serve dinner · "+kind),[
+    t("The pasta must be ready. With automatic links on, Cook pasta also gets a block anchor and Serve dinner gets a link to it.","意面必须先做好。开启自动插链后，还会给 Cook pasta 添加原生块锚点，在 Serve dinner 中插入指向它的双链。"),
+    t("Turn off automatic wiki links. The table still has to be set. No new body link or anchor is added.","现在关闭自动插链。开饭仍要先摆桌，但不再增加正文双链或锚点。"),
+    t("Music is optional. A reference gets a dashed line and doesn’t count as a prerequisite.","音乐不是必需条件。普通引用显示为虚线，不算前提。")][k]);
+   clickOn(action,(k<2?t("Requires: ","依赖："):t("Reference: ","引用："))+names[k],()=>{links++;draw();el("action").querySelector("button")?.focus({preventScroll:true});});
+  }
+ }else{
+  const insight=[
+  [t("Cook pasta → Serve dinner","Cook pasta → Serve dinner"),t("One result uses this task directly: Serve dinner. You record the dependency only once.","只有一个结果直接使用了它：Serve dinner。同一条依赖只需登记一次。")],
+  [t("Set the table → Serve dinner","Set the table → Serve dinner"),t("This is the missing prerequisite. The solid arrow exists even though no wiki link was added for the table.","开饭还差这个前提。即使没有给摆桌添加双链，实线关系也会保留。")],
+  [t("Pick a playlist · Optional","Pick a playlist · 可选"),t("The dashed line lets you find this task without counting it as a requirement.","虚线让你查得到这件事，但不会把它算作前提。")],
+  [t("Set the table. The music can wait.","摆好餐桌就能开饭，音乐可以稍后再选。"),t("Two prerequisites point to Serve dinner. Pick a playlist is a reference, not a requirement.","两条实线从前提指向 Serve dinner。选音乐只是普通引用，不是开饭的前提。")]
+  ];card(...insight[selected]);
+ }
+ write("foot","Pick a task in the note or graph. Switch to Files to compare the same notes at a different scale.","点选笔记或图中的一项任务，查看它的关系。切换到“文件”可对比相同笔记的文件级关系。");
+ if(step!==2)write("foot","This guided example simulates the writing steps. It doesn’t open, edit or save any notes.","这里只演示写作步骤，不能读取、修改或保存真实笔记。");
+ el("actual").innerHTML=t(
+  "<li>In <strong>Node types → Manage types → Add type</strong>, create <strong>Task</strong> with the key <code>task</code>.</li><li>Select a whole passage and run <strong>Create node or adjust range → Task · task</strong>. Repeat for each task.</li><li>Put one caret inside <strong>Serve dinner</strong>. Run <strong>Add graph relationship → This node uses the target (target → this node)</strong>. Choose Cook pasta. Turn off <strong>Insert a wiki link when adding a relationship</strong>, then repeat for Set the table.</li><li>Use <strong>Reference (dashed, not a proof dependency)</strong> for Pick a playlist. Run <strong>Open current note graph</strong>.</li>",
+  "<li>在<strong>节点类型 → 管理类型 → 添加类型</strong>中创建 Task，类型键用 <code>task</code>。</li><li>选中一段完整正文，执行<strong>创建节点或调整范围 → Task · task</strong>，四项分别照做。</li><li>在 Serve dinner 框内的普通文字处放一个光标。执行<strong>添加关系 → 本节点使用目标（目标 → 本节点）</strong>，选 Cook pasta。关闭<strong>添加关系时同时插入正文双链</strong>，再重复操作，选 Set the table。</li><li>用<strong>普通引用（虚线，不计入证明）</strong>选 Pick a playlist。再运行<strong>打开当前笔记关系图谱</strong>。</li>");
+}
+for(let i=0;i<3;i++)el("step"+i).onclick=()=>stage(i);
+for(let n=0;n<4;n++){
+ const node=el("node"+n);
+ node.onclick=()=>{if(step===2){selected=n;draw()}};
+ node.onkeydown=e=>{if(step===2&&(e.key===" "||e.key==="Enter")){e.preventDefault();node.onclick()}};
+}
+el("start").onclick=()=>{walk();el("tabs").scrollIntoView({block:"start"});};
+el("lang").onclick=()=>{lang=1-lang;draw()};
+el("fileBtn").onclick=()=>{mode="files";draw()};
+el("blockBtn").onclick=()=>{mode="passages";draw()};
+draw();
+</script>
+</body>
+</html>
