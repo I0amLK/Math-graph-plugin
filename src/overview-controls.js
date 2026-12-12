@@ -106,8 +106,32 @@ async function showGraphOverview(app,el,ctx,request,getIndex,startSettings){
     scope==="cross"?overviewAcrossPapers(data,paper):overviewFromIndex(data,paper);
   mountGraphOverview(app,el,ctx,request,getIndex,settings,projection);
 }
+// Keep the disclosure in normal flow: a narrow pane never clips a popup,
+// and Tab reaches the existing native select, range and buttons in order.
+function overviewOptions(bar,actions,tr){
+  const label=tr("overviewOptions");
+  const toggle=button(actions,label,()=>show(panel.hidden));
+  toggle.addClass("mg-view-toggle");
+  const panel=bar.createDiv({cls:"mg-controls mg-view-options"});
+  panel.setAttribute("role","group");
+  panel.setAttribute("aria-label",label);
+  function show(open){
+    panel.hidden=!open;
+    toggle.setAttribute("aria-expanded",String(open));
+  }
+  function dismiss(ev){
+    if(panel.hidden||ev.key!=="Escape"||graphCompositionKey(ev)||
+       (ev.target!==toggle&&!panel.contains(ev.target)))return false;
+    ev.preventDefault();ev.stopPropagation();
+    show(false);toggle.focus({preventScroll:true});
+    return true;
+  }
+  show(false);
+  bar.addEventListener("keydown",dismiss);
+  return {panel,dismiss};
+}
 const fullscreenGraphOwners=new WeakMap();
-function createGraphFullscreen(host,tr,onResize){
+function createGraphFullscreen(host,tr,onResize,dismissOptions){
   const doc=host.ownerDocument,win=doc.defaultView,buttons=new Set();
   let mode=null,epoch=0,disposed=false,restoreFocus=null,listening=false;
   function sync(resize=true){
@@ -143,6 +167,7 @@ function createGraphFullscreen(host,tr,onResize){
   }
   function escape(ev){
     if(ev.key!=="Escape"||graphCompositionKey(ev)||fullscreenGraphOwners.get(doc)!==controller)return;
+    if(dismissOptions?.(ev))return;
     ev.preventDefault();ev.stopPropagation();close();
   }
   function nativeChanged(){

@@ -263,7 +263,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     for(const active of [false,true])for(const entry of painter.curves){
       const {a,b,kind,start,curves,end,nx,ny}=entry;
       if((a===painter.selected||b===painter.selected)!==active)continue;
-      ctx.strokeStyle=ctx.fillStyle=active?colors.accent:kind?colors.textAccent:colors.muted;
+      ctx.strokeStyle=ctx.fillStyle=kind?colors.aux:colors.proof;
       ctx.lineWidth=active?2.15:1.6;ctx.globalAlpha=kind&&!active ? .78 : 1;
       ctx.setLineDash(kind?[5,4]:[]);ctx.beginPath();ctx.moveTo(...start);
       for(const values of curves)if(values.length===2)ctx.lineTo(...values);else ctx.bezierCurveTo(...values);

@@ -272,6 +272,7 @@ const GRAPH_MESSAGES=Object.freeze({
   bookChapters:["折叠或展开分组","Collapse or expand groups"],
   bookChapLine:["{name} · {count} 个节点","{name} · {count} nodes"],
   overviewFullscreen:["全屏图谱","Full screen graph"],
+  overviewOptions:["布局与显示","Layout & display"],
   overviewExitFullscreen:["退出全屏","Exit full screen"],
   overviewFullscreenTip:["放大图谱工作区，按 Esc 退出","Expand the graph workspace. Press Esc to exit."],
   overviewExitFullscreenTip:["恢复原来的图谱窗格，也可按 Esc","Restore the graph pane. You can also press Esc."],
