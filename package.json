@@ -1,0 +1,16 @@
+{
+  "name": "math-dependency-prototype",
+  "version": "0.8.0",
+  "private": true,
+  "license": "MIT",
+  "author": "I0amLK",
+  "description": "Browse theorem-level proof dependencies in local Markdown notes.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --expose-gc --test test/*.test.js",
+    "verify": "node scripts/build.cjs --check && npm test"
+  }
+}

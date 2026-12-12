@@ -1,9 +1,9 @@
 {
   "id": "math-dependency-prototype",
   "name": "Math Dependency Prototype",
-  "version": "0.7.23",
   "minAppVersion": "1.5.0",
   "description": "Browse theorem-level proof dependencies in local Markdown notes.",
-  "author": "LK workspace prototype",
-  "isDesktopOnly": false
+  "author": "I0amLK",
+  "isDesktopOnly": false,
+  "version": "0.8.0"
 }

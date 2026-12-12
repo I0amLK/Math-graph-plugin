@@ -1,3 +1,3 @@
-# Math Graph Plugin for Obsidian
+# Math Dependency Prototype
 
-[Read the English README](README.md) · [简体中文](README.zh-CN.md)
+[English guide: see what depends on what](README.md) · [简体中文](README.zh-CN.md) · [Compatibility and rollback](docs/compatibility.md) · [Changelog](CHANGELOG.md)
