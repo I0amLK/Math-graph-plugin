@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2
+
+- Reduce repeated label styling while zooming large relationship graphs. Selected, hovered, keyboard-focused and dragged labels keep their existing behavior.
+- Skip unused layout work when opening a focused result, and remove unused layout helpers.
+- The note format, graph relationships and settings are unchanged.
+
 ## 0.8.1
 
 - Use moss-green solid arrows for proof dependencies and muted gray dashed lines for auxiliary relationships in light and dark themes. Node-type colors are unchanged.
