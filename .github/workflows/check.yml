@@ -1,0 +1,31 @@
+name: Check plugin
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the proposed files
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Select Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Verify checked-in assets and run offline tests
+        run: |
+          node --version
+          git ls-files --error-unmatch main.js manifest.json styles.css
+          npm run verify
+      - name: Rebuild the three installable files
+        run: |
+          npm run build
+          git diff --exit-code -- main.js manifest.json styles.css
+          sha256sum main.js manifest.json styles.css
