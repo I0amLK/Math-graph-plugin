@@ -2387,9 +2387,13 @@ function shortGraphText(value,max){
   const chars=[...value];
   return chars.length>max?chars.slice(0,max-1).join("")+"…":value;
 }
+function localCardSize(available){
+  const narrow=available<460;
+  return {narrow,w:narrow?Math.min(240,Math.max(126,available-68)):166,h:48};
+}
 function localGeometry(graph,available,settings){
   const tr=graphTranslator(settings);
-  const narrow=available<460, w=narrow?Math.min(240,Math.max(126,available-68)):166, h=48,dy=64;
+  const {narrow,w,h}=localCardSize(available),dy=64;
   const positions=new Map(), captions=[], lanes={root:[],before:[],after:[],related:[]};
   for(const [id,depth] of graph.depths){
     const lane=depth===0?"root":graph.lanes?.get(id)||graph.mode;
@@ -2526,13 +2530,18 @@ function graphKeywordControl(parent,tr,settings,apply,compact=false){
   },dispose(){closed=true;cancel();field.removeAttribute("data-graph-composing");}};
 }
 function organicLocalGeometry(graph,available,settings){
-  const base=localGeometry(graph,available,settings);
-  const nodes=[...graph.depths.keys()].map(id=>({id}));
-  if(!nodes.length)return base;
+  if(!graph.depths.size)return localGeometry(graph,available,settings);
+  const nodes=[];
+  let root;
+  for(const [id,depth] of graph.depths){
+    nodes.push({id});
+    if(root===undefined&&(depth===0||(graph.lanes?.get(id)||graph.mode)==="root"))root=id;
+  }
   const links=graph.edges.map(([source,target,kind])=>({source,target,kind,aux:!!kind&&kind!=="proof"}));
   const projection=overviewLayoutProjection("focus",nodes,links,directCounts(nodes,links));
-  const raw=organicBookLayout(projection,{centerId:base.root,radius:()=>18});
-  const {h,root}=base,w=base.narrow?Math.min(base.w,Math.max(125,Math.round(available*.54))):base.w;
+  const raw=organicBookLayout(projection,{centerId:root,radius:()=>18});
+  const {narrow,w:cardWidth,h}=localCardSize(available);
+  const w=narrow?Math.min(cardWidth,Math.max(125,Math.round(available*.54))):cardWidth;
   const hub=raw.get(root)||raw.values().next().value,sx=(w+22)*Math.SQRT2/60,sy=(h+18)*Math.SQRT2/60;
   const pts=[...raw].map(([id,p])=>[id,{x:(p.x-hub.x)*sx,y:(p.y-hub.y)*sy}]);
   const width=Math.max(available,2*Math.ceil(Math.max(0,...pts.map(([,p])=>Math.abs(p.x))))+w+48);
@@ -4804,142 +4813,6 @@ function createOverviewMotion({positions,incident,nodeVisible,edgeVisible,paint,
     stop
   };
 }
-// Use the stored result→premise proofs in reverse so prerequisites come first.
-// Cycles (including a cycle produced by grouping) share a rank, not a false order.
-function arrangeProofOverview(nodes,positions,spacing,links){
-  const size=nodes.length;
-  if(size<2||size>150||!links.length)return null;
-  const byId=new Map(nodes.map((n,i)=>[n.id,i]));
-  const before=Array.from({length:size},()=>new Set()),after=before.map(()=>new Set());
-  let hasProof=false;
-  for(const e of links){
-    if(e.aux||e.kind&&e.kind!=="proof")continue;
-    const a=byId.get(e.target),b=byId.get(e.source);
-    if(a===undefined||b===undefined||a===b)continue;
-    after[a].add(b);before[b].add(a);hasProof=true;
-  }
-  if(!hasProof)return null;
-
-  // Condense strongly connected components. The overview is bounded to 150 nodes.
-  const seen=Array(size).fill(-1),low=[],stack=[],live=new Set(),component=[];
-  let time=0,components=0;
-  function visit(v){
-    seen[v]=low[v]=time++;stack.push(v);live.add(v);
-    for(const w of after[v]){
-      if(seen[w]===-1){visit(w);low[v]=Math.min(low[v],low[w]);}
-      else if(live.has(w))low[v]=Math.min(low[v],seen[w]);
-    }
-    if(low[v]!==seen[v])return;
-    let w;
-    do{w=stack.pop();live.delete(w);component[w]=components;}while(w!==v);
-    components++;
-  }
-  for(let v=0;v<size;v++)if(seen[v]===-1)visit(v);
-  const arcs=Array.from({length:components},()=>new Set()),degree=Array(components).fill(0);
-  for(let v=0;v<size;v++)for(const w of after[v]){
-    const a=component[v],b=component[w];
-    if(a!==b&&!arcs[a].has(b)){arcs[a].add(b);degree[b]++;}
-  }
-  if(!degree.some(Boolean))return null;
-  const rank=degree.map(()=>0),ready=rank.map((_,i)=>i).filter(i=>degree[i]===0);
-  for(let i=0;i<ready.length;i++)for(const w of arcs[ready[i]]){
-    rank[w]=Math.max(rank[w],rank[ready[i]]+1);
-    if(--degree[w]===0)ready.push(w);
-  }
-  if(ready.length!==components)return null;
-  const nodeRank=nodes.map((_,i)=>rank[component[i]]),lanes=[];
-  for(let i=0;i<size;i++)(lanes[nodeRank[i]]??=[]).push(i);
-  const diameter=2*Math.max(...nodes.map(n=>positions.get(n.id).r));
-  const scale=spacing/100,stepX=diameter+Math.max(12,23*scale);
-  const columns=Math.max(1,1+Math.floor((GRAPH_WIDTH-36-diameter)/stepX));
-  const points=nodes.map(n=>positions.get(n.id));
-  const order=[],scores=[],update=lane=>lane.forEach((v,i)=>{order[v]=(i+.5)/lane.length;});
-  for(const lane of lanes){
-    const wrapped=lane.length>columns;
-    lane.sort((a,b)=>(wrapped?points[a].y-points[b].y:0)||points[a].x-points[b].x||a-b);
-    update(lane);
-  }
-  // Two downward/upward barycentric sweeps; stable ties follow the previous order.
-  for(let sweep=0;sweep<4;sweep++){
-    const down=sweep%2===0,edges=down?before:after;
-    for(let i=0;i<lanes.length;i++){
-      const r=down?i:lanes.length-1-i,lane=lanes[r];
-      for(const v of lane){
-        let sum=0,count=0;
-        for(const w of edges[v])if(nodeRank[w]!==r){sum+=order[w];count++;}
-        scores[v]=count?sum/count:order[v];
-      }
-      lane.sort((a,b)=>scores[a]-scores[b]||order[a]-order[b]);
-      update(lane);
-    }
-  }
-  const rows=lanes.map(lane=>Math.ceil(lane.length/columns));
-  const rowSteps=rows.reduce((a,b)=>a+b,0)-1,rankSteps=lanes.length-1;
-  // Trim whitespace first to fit typical chapters. For exceptional chains keep hit targets
-  // apart and let the existing pan/zoom handle overflow rather than compress the nodes.
-  const extraRow=Math.max(2,17*scale-10),extraRank=Math.max(4,18*scale-6);
-  const minimum=diameter+rowSteps*(diameter+10)+rankSteps*6;
-  const extra=rowSteps*extraRow+rankSteps*extraRank;
-  const fit=Math.max(0,Math.min(1,(GRAPH_HEIGHT-32-minimum)/Math.max(1,extra)));
-  const stepY=diameter+10+extraRow*fit,rankGap=6+extraRank*fit;
-  const height=minimum+extra*fit;
-  let y=(GRAPH_HEIGHT-height+diameter)/2;
-  const result=new Map();
-  // Wide ranks wrap as a whole; no row can overtake the next prerequisite rank.
-  for(const [r,lane] of lanes.entries()){
-    for(let i=0;i<lane.length;i+=columns){
-      const row=lane.slice(i,i+columns),left=(GRAPH_WIDTH-(row.length-1)*stepX)/2;
-      row.forEach((v,j)=>result.set(nodes[v].id,{x:left+j*stepX,y:y+(i/columns)*stepY}));
-    }
-    y+=rows[r]*stepY+rankGap;
-  }
-  return result;
-}
-function arrangeOverview(nodes,positions,spacing,links=[]){
-  const proof=arrangeProofOverview(nodes,positions,spacing,links);
-  if(proof)return proof;
-  const result=new Map();
-  if(!nodes.length)return result;
-  const gap=Math.max(8,14*spacing/100),diameter=2*Math.max(...nodes.map(n=>positions.get(n.id).r));
-  const stepX=diameter+gap,stepY=diameter+Math.max(10,16*spacing/100);
-  const groupGap=Math.max(16,1.6*gap),widthLimit=GRAPH_WIDTH-22;
-  const columns=Math.max(1,1+Math.floor((widthLimit-diameter)/stepX));
-  const rows=Math.max(1,Math.min(1+Math.floor((GRAPH_HEIGHT-22-diameter)/stepY),Math.ceil(Math.sqrt(nodes.length*.72))));
-  const byGroup=new Map();
-  for(const n of nodes){
-    const key=n.group??chapterNumber(n.section)??(n.section||"other");
-    if(!byGroup.has(key))byGroup.set(key,[]);
-    byGroup.get(key).push(n.id);
-  }
-  const grouped=[...byGroup].sort(([a],[b])=>typeof a==="number"&&typeof b==="number"?a-b:
-    typeof a==="number"?-1:typeof b==="number"?1:String(a).localeCompare(String(b)));
-  const shelves=[];
-  let shelf=null;
-  const byX=(a,b)=>positions.get(a).x-positions.get(b).x||a.localeCompare(b);
-  const byY=(a,b)=>positions.get(a).y-positions.get(b).y||byX(a,b);
-  for(const [,ids] of grouped){
-    const cols=Math.min(columns,Math.ceil(ids.length/rows)),rowCount=Math.ceil(ids.length/cols);
-    const w=diameter+(cols-1)*stepX,h=diameter+(rowCount-1)*stepY;
-    if(!shelf||shelf.w+groupGap+w>widthLimit){shelf={w:0,h:0,groups:[]};shelves.push(shelf);}
-    const offset=shelf.groups.length?shelf.w+groupGap:0;
-    shelf.groups.push({ids:ids.sort(byY),cols,w,h,offset});
-    shelf.w=offset+w;shelf.h=Math.max(shelf.h,h);
-  }
-  const height=shelves.reduce((sum,s)=>sum+s.h,0)+(shelves.length-1)*groupGap;
-  let top=(GRAPH_HEIGHT-height)/2;
-  for(const s of shelves){
-    const left=(GRAPH_WIDTH-s.w)/2;
-    for(const {ids,cols,w,h,offset} of s.groups){
-      const y=top+(s.h-h)/2+diameter/2;
-      for(let i=0;i<ids.length;i+=cols){
-        const row=ids.slice(i,i+cols).sort(byX),x=left+offset+w/2-(row.length-1)*stepX/2;
-        row.forEach((id,j)=>result.set(id,{x:x+j*stepX,y:y+i/cols*stepY}));
-      }
-    }
-    top+=s.h+groupGap;
-  }
-  return result;
-}
 // Resolve duplicate truncations once. This affects SVG captions, not source titles or aliases.
 function overviewCaptionMap(nodes){
   const original=new Map(),frequency=new Map(),used=new Set(),result=new Map(),ordinal=new Map();
@@ -5239,6 +5112,29 @@ function bookLayoutSeedCache(projection,memo){
   if(memo.key!==key){memo.key=key;memo.seeds.clear();}
   return memo.seeds;
 }
+// Changing an inherited variable on the graph invalidates every node on zoom.
+// Only the compact label roles in styles.css consume it (at most 6 + 4 IDs).
+function overviewLabelSizer(labels,featured){
+  const sized=new Map();
+  return (size,inspected,pinned,focused,dragged)=>{
+    for(const id of sized.keys()){
+      if(size&&(featured.has(id)||id===inspected||id===pinned||id===focused||id===dragged))continue;
+      labels.get(id).style.setProperty("--mg-readable-label","");
+      sized.delete(id);
+    }
+    if(!size)return;
+    const apply=id=>{
+      if(id==null||sized.get(id)===size)return;
+      const label=labels.get(id);
+      if(!label)return;
+      label.style.setProperty("--mg-readable-label",size);
+      sized.set(id,size);
+    };
+    for(const id of featured)apply(id);
+    apply(inspected);apply(pinned);apply(focused);apply(dragged);
+  };
+}
+
 function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const {scope}=request,note=scope==="note",cross=scope==="cross",hood=scope==="neighborhood",grouped=scope==="bases",book=scope==="book";
   const tr=graphTranslator(settings);
@@ -5371,6 +5267,11 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const fingers=new Map();
   let pixelScale=1,letterX=0,letterY=0,bookControls=null,bookTabId=null,syncKinds=null;
   const labelEls=new Map(),caption=overviewCaptionMap(nodes),widthCache=new Map(),labelGeometry=new Map();
+  const sizeLabels=grouped?null:overviewLabelSizer(labelEls,featured);
+  let readablePx="",labelFocus=null;
+  function syncReadableLabels(){
+    if(!released)sizeLabels?.(readablePx,selected,pinned,labelFocus,dragInk?.id);
+  }
   let labelsPlaced=new Set();
   let labelTimer=null,labelMeasure=null,labelFont="sans-serif",labelMeasureReady=false;
   const clearLabels=()=>{if(labelTimer!==null)clearTimeout(labelTimer);labelTimer=null;};
@@ -5429,8 +5330,14 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     const bx=(width-GRAPH_WIDTH*pixelScale)/2,by=(height-GRAPH_HEIGHT*pixelScale)/2;
     letterX=Math.max(0,bx/pixelScale);letterY=Math.max(0,by/pixelScale);
     layer.style.transform="translate("+(bx+x*pixelScale)+"px,"+(by+y*pixelScale)+"px) scale("+(pixelScale*z)+")";
-    display.classList.toggle("mg-overview-compact",!allLabels&&11*pixelScale*z<12);
-    display.style.setProperty("--mg-readable-label",readableSize()+"px");
+    const compact=!allLabels&&11*pixelScale*z<12;
+    display.classList.toggle("mg-overview-compact",compact);
+    // Chapter edge counts also inherit this value, even outside compact mode.
+    if(grouped)display.style.setProperty("--mg-readable-label",readableSize()+"px");
+    else{
+      const size=compact?readableSize()+"px":"";
+      if(readablePx!==size){readablePx=size;syncReadableLabels();}
+    }
     if(grouped)for(const target of bundleTargets.values())target.style.height=(16/(pixelScale*z))+"px";
     groupState.layoutCameras[layoutMode]={x,y,z,minZoom};
     canvas.invalidate();
@@ -5487,6 +5394,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       edges.add(record);
     }
     dragInk={id,neighbors,edges};
+    syncReadableLabels();
     vertices.get(id)?.classList.add("mg-drag-node");
     for(const other of neighbors)vertices.get(other)?.classList.add("mg-drag-neighbor");
     display.classList.add("mg-overview-dragging");updatePaintStyle();
@@ -5494,6 +5402,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   function clearDragMark(){
     if(!dragInk)return;
     const {id,neighbors}=dragInk;dragInk=null;
+    syncReadableLabels();
     display.classList.remove("mg-overview-dragging");
     vertices.get(id)?.classList.remove("mg-drag-node");
     for(const other of neighbors)vertices.get(other)?.classList.remove("mg-drag-neighbor");
@@ -5589,6 +5498,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       if(pinned)vertices.get(pinned)?.setAttribute("aria-pressed","true");
       lastPinned=pinned;
     }
+    syncReadableLabels();
     if(focusButton)focusButton.disabled=!pinned||!nodeVisible(pinned)||(hood&&!recenterable(pinned));
     if(arrangeButton)arrangeButton.disabled=visibleNodes<2;
     if(bridgeDetail&&changed){
@@ -5710,7 +5620,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       x=0;y=0;z=1;minZoom=.4;
       fitGraph();transform();
     }
-    refreshFeatured();
+    refreshFeatured();syncReadableLabels();
     for(const [id,g] of vertices){
       g.classList.toggle("mg-hub",featured.has(id));g.classList.toggle("mg-featured",featured.has(id));
     }
@@ -5940,8 +5850,8 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     vertices.set(n.id,g);
     g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id,true);});
     g.addEventListener("pointerleave",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(pinned);});
-    g.addEventListener("focus",()=>{if(book){setBookTab(n.id);centerBookFocus(n.id,false);}if(!dragInk)highlight(n.id);});
-    g.addEventListener("blur",()=>{if(!drag&&!pinch)highlight(pinned);});
+    g.addEventListener("focus",()=>{labelFocus=n.id;if(book){setBookTab(n.id);centerBookFocus(n.id,false);}if(!dragInk)highlight(n.id);else syncReadableLabels();});
+    g.addEventListener("blur",()=>{if(labelFocus===n.id)labelFocus=null;if(!drag&&!pinch)highlight(pinned);else syncReadableLabels();});
     g.addEventListener("keydown",ev=>{
       if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();if(ev.shiftKey)focusNode(n.id);else activate(n.id);}
       else if(book&&/^Arrow(Up|Down|Left|Right)$/.test(ev.key)){ev.preventDefault();nextBookFocus(n.id,ev.key);}
@@ -6020,6 +5930,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   };
   function release(){
     if(released)return;released=true;centerRevision++;
+    sizeLabels?.("");labelFocus=null;
     keywordControl?.dispose();fullscreen.dispose();stopOverviewMotion();clearLabels();clearArrangeUndo();sizeObserver?.disconnect();canvas.dispose();
     reader.dispose();focused?.dispose();focused=null;
   }

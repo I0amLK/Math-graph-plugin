@@ -1,3 +1,26 @@
+// Changing an inherited variable on the graph invalidates every node on zoom.
+// Only the compact label roles in styles.css consume it (at most 6 + 4 IDs).
+function overviewLabelSizer(labels,featured){
+  const sized=new Map();
+  return (size,inspected,pinned,focused,dragged)=>{
+    for(const id of sized.keys()){
+      if(size&&(featured.has(id)||id===inspected||id===pinned||id===focused||id===dragged))continue;
+      labels.get(id).style.setProperty("--mg-readable-label","");
+      sized.delete(id);
+    }
+    if(!size)return;
+    const apply=id=>{
+      if(id==null||sized.get(id)===size)return;
+      const label=labels.get(id);
+      if(!label)return;
+      label.style.setProperty("--mg-readable-label",size);
+      sized.set(id,size);
+    };
+    for(const id of featured)apply(id);
+    apply(inspected);apply(pinned);apply(focused);apply(dragged);
+  };
+}
+
 function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const {scope}=request,note=scope==="note",cross=scope==="cross",hood=scope==="neighborhood",grouped=scope==="bases",book=scope==="book";
   const tr=graphTranslator(settings);
@@ -130,6 +153,11 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const fingers=new Map();
   let pixelScale=1,letterX=0,letterY=0,bookControls=null,bookTabId=null,syncKinds=null;
   const labelEls=new Map(),caption=overviewCaptionMap(nodes),widthCache=new Map(),labelGeometry=new Map();
+  const sizeLabels=grouped?null:overviewLabelSizer(labelEls,featured);
+  let readablePx="",labelFocus=null;
+  function syncReadableLabels(){
+    if(!released)sizeLabels?.(readablePx,selected,pinned,labelFocus,dragInk?.id);
+  }
   let labelsPlaced=new Set();
   let labelTimer=null,labelMeasure=null,labelFont="sans-serif",labelMeasureReady=false;
   const clearLabels=()=>{if(labelTimer!==null)clearTimeout(labelTimer);labelTimer=null;};
@@ -188,8 +216,14 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     const bx=(width-GRAPH_WIDTH*pixelScale)/2,by=(height-GRAPH_HEIGHT*pixelScale)/2;
     letterX=Math.max(0,bx/pixelScale);letterY=Math.max(0,by/pixelScale);
     layer.style.transform="translate("+(bx+x*pixelScale)+"px,"+(by+y*pixelScale)+"px) scale("+(pixelScale*z)+")";
-    display.classList.toggle("mg-overview-compact",!allLabels&&11*pixelScale*z<12);
-    display.style.setProperty("--mg-readable-label",readableSize()+"px");
+    const compact=!allLabels&&11*pixelScale*z<12;
+    display.classList.toggle("mg-overview-compact",compact);
+    // Chapter edge counts also inherit this value, even outside compact mode.
+    if(grouped)display.style.setProperty("--mg-readable-label",readableSize()+"px");
+    else{
+      const size=compact?readableSize()+"px":"";
+      if(readablePx!==size){readablePx=size;syncReadableLabels();}
+    }
     if(grouped)for(const target of bundleTargets.values())target.style.height=(16/(pixelScale*z))+"px";
     groupState.layoutCameras[layoutMode]={x,y,z,minZoom};
     canvas.invalidate();
@@ -246,6 +280,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       edges.add(record);
     }
     dragInk={id,neighbors,edges};
+    syncReadableLabels();
     vertices.get(id)?.classList.add("mg-drag-node");
     for(const other of neighbors)vertices.get(other)?.classList.add("mg-drag-neighbor");
     display.classList.add("mg-overview-dragging");updatePaintStyle();
@@ -253,6 +288,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   function clearDragMark(){
     if(!dragInk)return;
     const {id,neighbors}=dragInk;dragInk=null;
+    syncReadableLabels();
     display.classList.remove("mg-overview-dragging");
     vertices.get(id)?.classList.remove("mg-drag-node");
     for(const other of neighbors)vertices.get(other)?.classList.remove("mg-drag-neighbor");
@@ -348,6 +384,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       if(pinned)vertices.get(pinned)?.setAttribute("aria-pressed","true");
       lastPinned=pinned;
     }
+    syncReadableLabels();
     if(focusButton)focusButton.disabled=!pinned||!nodeVisible(pinned)||(hood&&!recenterable(pinned));
     if(arrangeButton)arrangeButton.disabled=visibleNodes<2;
     if(bridgeDetail&&changed){
@@ -469,7 +506,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
       x=0;y=0;z=1;minZoom=.4;
       fitGraph();transform();
     }
-    refreshFeatured();
+    refreshFeatured();syncReadableLabels();
     for(const [id,g] of vertices){
       g.classList.toggle("mg-hub",featured.has(id));g.classList.toggle("mg-featured",featured.has(id));
     }
@@ -699,8 +736,8 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     vertices.set(n.id,g);
     g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id,true);});
     g.addEventListener("pointerleave",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(pinned);});
-    g.addEventListener("focus",()=>{if(book){setBookTab(n.id);centerBookFocus(n.id,false);}if(!dragInk)highlight(n.id);});
-    g.addEventListener("blur",()=>{if(!drag&&!pinch)highlight(pinned);});
+    g.addEventListener("focus",()=>{labelFocus=n.id;if(book){setBookTab(n.id);centerBookFocus(n.id,false);}if(!dragInk)highlight(n.id);else syncReadableLabels();});
+    g.addEventListener("blur",()=>{if(labelFocus===n.id)labelFocus=null;if(!drag&&!pinch)highlight(pinned);else syncReadableLabels();});
     g.addEventListener("keydown",ev=>{
       if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();if(ev.shiftKey)focusNode(n.id);else activate(n.id);}
       else if(book&&/^Arrow(Up|Down|Left|Right)$/.test(ev.key)){ev.preventDefault();nextBookFocus(n.id,ev.key);}
@@ -779,6 +816,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   };
   function release(){
     if(released)return;released=true;centerRevision++;
+    sizeLabels?.("");labelFocus=null;
     keywordControl?.dispose();fullscreen.dispose();stopOverviewMotion();clearLabels();clearArrangeUndo();sizeObserver?.disconnect();canvas.dispose();
     reader.dispose();focused?.dispose();focused=null;
   }

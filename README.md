@@ -120,7 +120,7 @@ With no selection, **Create node or adjust range** opens the same picker. Use a 
 - **A book or collection:** **Whole-group graph…** lets you choose a folder containing this note or a tag on it. Compare **Proof uses** at depth 1 to see which result other proofs use most. Each distinct dependent counts once, not once per mention.
 - **Sections:** Use **Chapter links** in a paper or whole-group graph. A paper groups by H1–H2 headings. A whole group starts with `paper_id` and can switch to **Sections (H1–H2)**. All dinner tasks share a section, so there are no cross-section arrows. Choose **Back to blocks** to see individual tasks again.
 
-**Working with long notes?** Note and paper overviews each support up to 150 nodes. For a larger collection, use **Whole-group graph…** (up to 1,800 nodes, 12,000 relationships and 128 groups) or focus on one result.
+**Working with long notes?** Note and paper overviews each support up to 150 nodes. For a larger collection, use **Whole-group graph…** or focus on one result. A single Whole-group view accepts up to 1,800 nodes, 12,000 in-scope relationship records (before merging reciprocal references), and 128 groups. These limits apply to the view, not the vault index.
 
 <details>
 <summary>Optional: the dinner example’s paper ID and command</summary>
@@ -141,6 +141,6 @@ The sample already has `paper_id: demo-dinner-at-seven`. You don’t need this p
 
 **How do I return to the original passage?** Click the node and choose **Open note in a tab**. This uses the frame, not a wiki link. If Reading view hasn’t rendered the start of the passage, the note may open without scrolling to it.
 
-**The gray frame returned after Redo but Reading view is missing it.** This is a known issue in 0.8.0. Close and reopen that note. Don’t create a second node to restore the outline.
+**The gray frame returned after Redo but Reading view is missing it.** This is a known issue in the 0.8 series. Close and reopen that note. Don’t create a second node to restore the outline.
 
 The plugin works locally. [AI Skill and record format](skills/math-graph-obsidian/SKILL.md) · [MIT license](LICENSE)
