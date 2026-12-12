@@ -16,9 +16,13 @@ function shortGraphText(value,max){
   const chars=[...value];
   return chars.length>max?chars.slice(0,max-1).join("")+"…":value;
 }
+function localCardSize(available){
+  const narrow=available<460;
+  return {narrow,w:narrow?Math.min(240,Math.max(126,available-68)):166,h:48};
+}
 function localGeometry(graph,available,settings){
   const tr=graphTranslator(settings);
-  const narrow=available<460, w=narrow?Math.min(240,Math.max(126,available-68)):166, h=48,dy=64;
+  const {narrow,w,h}=localCardSize(available),dy=64;
   const positions=new Map(), captions=[], lanes={root:[],before:[],after:[],related:[]};
   for(const [id,depth] of graph.depths){
     const lane=depth===0?"root":graph.lanes?.get(id)||graph.mode;
@@ -155,13 +159,18 @@ function graphKeywordControl(parent,tr,settings,apply,compact=false){
   },dispose(){closed=true;cancel();field.removeAttribute("data-graph-composing");}};
 }
 function organicLocalGeometry(graph,available,settings){
-  const base=localGeometry(graph,available,settings);
-  const nodes=[...graph.depths.keys()].map(id=>({id}));
-  if(!nodes.length)return base;
+  if(!graph.depths.size)return localGeometry(graph,available,settings);
+  const nodes=[];
+  let root;
+  for(const [id,depth] of graph.depths){
+    nodes.push({id});
+    if(root===undefined&&(depth===0||(graph.lanes?.get(id)||graph.mode)==="root"))root=id;
+  }
   const links=graph.edges.map(([source,target,kind])=>({source,target,kind,aux:!!kind&&kind!=="proof"}));
   const projection=overviewLayoutProjection("focus",nodes,links,directCounts(nodes,links));
-  const raw=organicBookLayout(projection,{centerId:base.root,radius:()=>18});
-  const {h,root}=base,w=base.narrow?Math.min(base.w,Math.max(125,Math.round(available*.54))):base.w;
+  const raw=organicBookLayout(projection,{centerId:root,radius:()=>18});
+  const {narrow,w:cardWidth,h}=localCardSize(available);
+  const w=narrow?Math.min(cardWidth,Math.max(125,Math.round(available*.54))):cardWidth;
   const hub=raw.get(root)||raw.values().next().value,sx=(w+22)*Math.SQRT2/60,sy=(h+18)*Math.SQRT2/60;
   const pts=[...raw].map(([id,p])=>[id,{x:(p.x-hub.x)*sx,y:(p.y-hub.y)*sy}]);
   const width=Math.max(available,2*Math.ceil(Math.max(0,...pts.map(([,p])=>Math.abs(p.x))))+w+48);
