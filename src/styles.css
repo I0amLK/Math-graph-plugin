@@ -1,8 +1,7 @@
-.mg-modal{width:min(94vw,1000px)}.mg-graph{border:1px solid var(--background-modifier-border);border-radius:12px;overflow:auto;max-height:45vh;background:var(--background-secondary);margin:10px 0}.mg-node{cursor:pointer}.mg-detail{margin:10px 0;padding:10px;border:1px solid var(--background-modifier-border);border-radius:8px}.mg-controls{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.mg-controls button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--interactive-accent)}.mg-warning{color:var(--text-error)}.mg-entry{margin:4px 0 10px}
+.mg-modal{width:min(94vw,1000px)}.mg-graph{overflow:auto;max-height:45vh;margin:10px 0}.mg-detail{margin:10px 0;padding:10px;border:1px solid var(--background-modifier-border);border-radius:8px}.mg-controls{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.mg-controls button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--interactive-accent)}.mg-warning{color:var(--text-error)}.mg-entry{margin:4px 0 10px}
 
-.mg-overview{margin:10px 0}.mg-overview-display{overflow:hidden;border:1px solid var(--background-modifier-border);border-radius:12px;background:var(--background-secondary)}.mg-overview-display .mg-overview-stage{display:block;width:100%;height:min(66vh,680px);min-height:300px;touch-action:none;user-select:none;cursor:grab}.mg-overview-display .mg-overview-stage:active{cursor:grabbing}.mg-overview-node{cursor:pointer;--mg-node:#8793a6}.mg-overview .mg-overview-display .mg-overview-node .mg-overview-label{font-size:var(--mg-base-label-size,12px);font-weight:550;paint-order:stroke fill;}.mg-overview-node.mg-muted{opacity:.14}.mg-overview-status{color:var(--text-muted);font-size:.88em}
+.mg-overview{margin:10px 0}.mg-overview-display{overflow:hidden}.mg-overview-display .mg-overview-stage{display:block;width:100%;height:min(66vh,680px);min-height:300px;touch-action:none;user-select:none;cursor:grab}.mg-overview-display .mg-overview-stage:active{cursor:grabbing}.mg-overview-status{color:var(--text-muted);font-size:.88em}
 
-.mg-overview-display.mg-overview-compact .mg-overview-node:not(.mg-hub):not(.mg-near):not(.mg-drag-node):not(:focus):not([aria-pressed=true]) .mg-overview-label{visibility:hidden}.mg-overview-display .mg-overview-node.mg-near .mg-overview-label{visibility:visible}
 
 .mg-overview .mg-controls button[hidden]{display:none}@media (pointer:coarse){.mg-controls button,.mg-entry{min-height:44px}.mg-overview-display .mg-overview-stage{height:54vh;min-height:245px}.mg-overview .mg-controls{gap:8px}.mg-overview .mg-controls span{flex-basis:100%}.mg-modal{max-width:94vw}.mg-modal .mg-graph{max-height:36vh}}
 
@@ -34,22 +33,22 @@
 .mg-relation-legend{display:flex;flex-wrap:wrap;gap:.25rem .85rem;margin:.25rem 0 .5rem;color:var(--text-muted);font-size:.82em}
 .mg-relation-legend>span{display:inline-flex;align-items:center;gap:.35rem}
 /* The graph's edge palette is independent of node kinds and the host's UI accent. */
-:where(.mg-overview-stage,.mg-local-stage,.mg-relation-legend) {
+:where(.mg-graph-frame,.mg-relation-legend) {
   --mg-line-proof:#2D6A58; --mg-line-aux:#657273; --mg-line-bridge:#155042;
-  --mg-on-proof:#fff; --mg-unrelated-opacity:.82; --mg-dim-proof:.70; --mg-dim-aux:.78;
+  --mg-on-proof:#fff; --mg-unrelated-opacity:.46; --mg-dim-line:.35;
 }
-.theme-dark :where(.mg-overview-stage,.mg-local-stage,.mg-relation-legend) {
+.theme-dark :where(.mg-graph-frame,.mg-relation-legend) {
   --mg-line-proof:#80C7AD; --mg-line-aux:#A8B5B4; --mg-line-bridge:#A7DEC8;
-  --mg-on-proof:#102520; --mg-dim-proof:.54; --mg-dim-aux:.54;
+  --mg-on-proof:#102520; --mg-dim-line:.31;
 }
 @media (prefers-contrast:more) {
-  :is(.mg-overview-stage,.mg-local-stage,.mg-relation-legend) {
+  :is(.mg-graph-frame,.mg-relation-legend) {
     --mg-line-proof:var(--text-normal); --mg-line-aux:var(--text-normal); --mg-line-bridge:var(--text-normal);
     --mg-on-proof:var(--background-primary); --mg-unrelated-opacity:1;
   }
 }
 @media (forced-colors:active) {
-  :is(.mg-overview-stage,.mg-local-stage,.mg-relation-legend) {
+  :is(.mg-graph-frame,.mg-relation-legend) {
     --mg-line-proof:CanvasText; --mg-line-aux:CanvasText; --mg-line-bridge:CanvasText;
     --mg-on-proof:Canvas; --mg-unrelated-opacity:1;
   }
@@ -62,7 +61,7 @@
 .mg-paper-badges>span{padding:.18rem .55rem;border-radius:999px;border:1px solid var(--background-modifier-border);background:var(--background-secondary);color:var(--text-normal);font-size:.83em;overflow-wrap:anywhere}
 
 .mg-overview-display.mg-overview-compact .mg-overview-node:not(.mg-featured):not(.mg-inspected):not(.mg-drag-node):not(:focus):not([aria-pressed=true]) .mg-overview-label,
-.mg-overview-display.mg-overview-compact.mg-overview-focused .mg-overview-node:not(.mg-inspected):not(.mg-drag-node):not(:focus):not([aria-pressed=true]) .mg-overview-label{visibility:hidden}
+.mg-overview-display.mg-overview-compact.mg-graph-focused .mg-overview-node:not(.mg-inspected):not(.mg-drag-node):not(:focus):not([aria-pressed=true]) .mg-overview-label{visibility:hidden}
 .mg-overview-display.mg-overview-compact .mg-overview-node.mg-featured .mg-overview-label,
 .mg-overview-display.mg-overview-compact .mg-overview-node.mg-inspected .mg-overview-label,
 .mg-overview-display.mg-overview-compact .mg-overview-node:focus .mg-overview-label,
@@ -84,6 +83,7 @@
 .mg-overview-toolbar .mg-view-zoom {
   border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m,8px);
 }
+.mg-overview-toolbar .mg-zoom-percent { min-inline-size: 3.9rem; font-variant-numeric: tabular-nums; }
 .mg-overview-toolbar .mg-view-zoom button:last-child { border-inline-start: 1px solid var(--background-modifier-border); border-start-start-radius: 0; border-end-start-radius: 0; }
 .mg-overview-toolbar .mg-view-zoom,
 .mg-overview-toolbar .mg-arrange-tools { display: flex; flex-wrap: wrap; gap: .25rem; }
@@ -106,7 +106,7 @@
 .mg-overview-filters > :is(.mg-kind-legend,.mg-relation-legend) { margin: 0; }
 .mg-overview-filters .mg-kind-legend { gap: .3rem; }
 .mg-overview-filters .mg-kind-label { box-shadow: none; background: transparent; }
-.mg-overview-filters .mg-kind-label:hover { background: var(--background-modifier-hover); }
+.mg-overview-filters button.mg-kind-label:hover { background: var(--background-modifier-hover); }
 .mg-overview-filters .mg-kind-filters button:disabled { display: none; }
 .mg-overview-filters .mg-book-chapters { flex-basis: 100%; min-width: 0; margin: 0; }
 .mg-overview-toolbar :is(button,summary,select,input):focus-visible {
@@ -151,13 +151,12 @@
 .mg-source-reader .mg-rendered-excerpt th { background: var(--background-secondary); }
 @media (pointer:coarse) { .mg-source-reader .mg-reader-actions button { min-height: 44px; } }
 
-.mg-overview-display.mg-overview-dragging .mg-overview-node{opacity:.36}
+.mg-overview-display.mg-overview-dragging .mg-overview-node{opacity:var(--mg-unrelated-opacity)}
 .mg-overview-display.mg-overview-dragging .mg-overview-node.mg-drag-node,
 .mg-overview-display.mg-overview-dragging .mg-overview-node.mg-drag-neighbor{opacity:1}
 .mg-overview-display.mg-overview-dragging .mg-overview-node:not(.mg-drag-node):not(.mg-drag-neighbor) .mg-overview-label{visibility:hidden}
 .mg-overview-display.mg-overview-dragging .mg-overview-node.mg-drag-node .mg-overview-label{visibility:visible}
 
-.mg-overview-display.mg-overview-focused:not(.mg-overview-dragging) .mg-overview-node:not(.mg-near):not([aria-pressed=true]){opacity:.14}
 
 /* The Bases view keeps the shared overview renderer; only its projected proof connections are interactive. */
 .mg-bases-edge{cursor:pointer}
@@ -178,10 +177,6 @@
 /* Canvas pixels and the semantic HTML overlay occupy the same CSS viewport. */
 .mg-overview-stage,.mg-local-stage{position:relative}
 .mg-graph>.mg-local-stage{overflow:hidden;overflow:clip}
-.mg-focus-zoom{align-items:center;margin:4px 0}
-.mg-focus-zoom button{min-inline-size:2.25rem}
-.mg-focus-zoom button:nth-child(2){min-inline-size:3.9rem;font-variant-numeric:tabular-nums}
-@media (pointer:coarse){.mg-focus-zoom button{min-inline-size:44px}}
 .mg-graph.mg-graph-pan-ready>.mg-local-stage{cursor:grab}
 .mg-graph.mg-graph-pan-active>.mg-local-stage{cursor:grabbing;user-select:none}
 .mg-render-canvas{display:block;position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
@@ -190,43 +185,52 @@
 .mg-overview-node::before{content:"";position:absolute;top:calc(-1 * var(--mg-hit-radius));left:calc(-1 * var(--mg-hit-radius));width:calc(2 * var(--mg-hit-radius));height:calc(2 * var(--mg-hit-radius));border-radius:50%;pointer-events:auto}
 .mg-overview-node:focus-visible::before{outline:1.5px solid var(--mg-line-proof);outline-offset:2px}
 .mg-overview-node[hidden],.mg-bases-edge[hidden]{display:none}
-.mg-overview-label{position:absolute;display:block;white-space:nowrap;pointer-events:none;line-height:1;transform:translate(-50%,-84%);color:var(--text-normal);-webkit-text-stroke:3px var(--background-secondary)}
-.mg-overview-display.mg-overview-compact .mg-overview-label{-webkit-text-stroke:.16em var(--background-secondary)}
-/* Small unfiltered views only: retain the existing label geometry and hit areas. */
-.mg-overview-stage.mg-small-paper {
+/* One stationary, viewport-sized paper for all graph modes, including scrollable cards. */
+.mg-graph-frame {
+  border:1px solid var(--background-modifier-border); border-radius:12px;
   background-color:var(--background-primary);
   background-image:radial-gradient(color-mix(in srgb,var(--text-muted) 21%,transparent) .85px,transparent 1px);
   background-size:20px 20px;
 }
-.mg-overview-display.mg-overview-focused:not(.mg-overview-dragging) .mg-small-paper .mg-overview-node:not(.mg-near):not([aria-pressed=true]) {opacity:var(--mg-unrelated-opacity)}
-.mg-overview-display .mg-small-paper .mg-overview-label {
-  -webkit-text-stroke:0;
-  border-radius:2px;
-  background:var(--background-primary);
-  box-shadow:0 0 0 2px var(--background-primary),0 0 0 3px var(--background-modifier-border);
+.mg-graph-item {cursor:pointer}
+.mg-graph-focused:not(.mg-overview-dragging) .mg-graph-item:not(.mg-near):not([aria-pressed=true]) {
+  opacity:var(--mg-unrelated-opacity);
 }
-.mg-overview-display .mg-small-paper .mg-overview-node[aria-pressed=true] .mg-overview-label {
-  background:var(--mg-line-proof);
-  color:var(--mg-on-proof);
-  box-shadow:0 0 0 3px var(--mg-line-proof);
+.mg-graph-frame:not(.mg-graph-focused,.mg-overview-dragging) .mg-graph-item[data-graph-keyword-role=neighbor] {opacity:.68}
+.mg-overview-label {
+  position:absolute;display:block;white-space:nowrap;pointer-events:none;
+  line-height:1;transform:translate(-50%,-84%);font-size:var(--mg-base-label-size,12px);font-weight:550;
+  border-radius:max(2px,.16em);outline:max(1px,.075em) solid var(--background-modifier-border);outline-offset:max(2px,.15em);
 }
-.mg-overview-display .mg-small-paper .mg-overview-node.mg-inspected:not([aria-pressed=true]) .mg-overview-label {
-  box-shadow:0 0 0 2px var(--background-primary),0 0 0 3px var(--mg-line-proof);
+.mg-graph-frame :is(.mg-node,.mg-overview-label) {
+  background:var(--background-primary);color:var(--text-normal);
 }
-.mg-overview-display.mg-overview-compact:not(.mg-overview-dragging) .mg-small-paper .mg-overview-node:not([hidden]) .mg-overview-label:not(.mg-overview-label-occluded):not(.mg-label-offscreen) {visibility:visible}
+.mg-graph-frame .mg-node.mg-inspected,
+.mg-graph-frame .mg-inspected .mg-overview-label {
+  outline:max(1px,.075em) solid var(--mg-line-proof);
+}
+.mg-graph-frame .mg-node[aria-pressed=true],
+.mg-graph-frame .mg-overview-node[aria-pressed=true] .mg-overview-label {
+  background:var(--mg-line-proof); color:var(--mg-on-proof);
+  outline:max(2px,.14em) solid var(--mg-line-proof); outline-offset:0;
+}
+.mg-graph-frame .mg-node:focus-visible {outline-offset:2px}
+.mg-overview-display.mg-overview-compact.mg-label-room:not(.mg-overview-dragging) .mg-overview-node:not([hidden]) .mg-overview-label:not(.mg-overview-label-occluded):not(.mg-label-offscreen) {visibility:visible}
 @media (prefers-contrast:more),(forced-colors:active) {
-  .mg-overview-stage.mg-small-paper {background-image:none}
-  .mg-small-paper .mg-overview-node[aria-pressed=true] .mg-overview-label {outline:2px solid currentColor}
+  .mg-graph-frame {background-image:none}
+  .mg-graph-frame .mg-node[aria-pressed=true],
+  .mg-graph-frame .mg-overview-node[aria-pressed=true] .mg-overview-label {outline:3px double currentColor}
 }
 .mg-bases-edge{position:absolute;transform-origin:0 0;pointer-events:auto}
-.mg-bases-edge-count{position:absolute;left:50%;top:50%;white-space:nowrap;color:var(--text-normal);-webkit-text-stroke:4px var(--background-secondary)}
-.mg-graph .mg-node{position:absolute;box-sizing:border-box;pointer-events:auto;overflow:hidden;border:1.5px solid var(--background-modifier-border);border-radius:8px;background:var(--background-primary);color:var(--text-normal);touch-action:manipulation}
-.mg-graph .mg-node:hover,.mg-graph .mg-node:focus-visible,.mg-graph .mg-node.is-selected{border-color:var(--mg-line-proof);box-shadow:inset 0 0 0 1px var(--mg-line-proof);outline:none}
+.mg-bases-edge-count{position:absolute;left:50%;top:50%;white-space:nowrap;color:var(--text-normal);-webkit-text-stroke:4px var(--background-primary)}
+.mg-graph .mg-node{position:absolute;box-sizing:border-box;pointer-events:auto;overflow:hidden;border:1.5px solid var(--background-modifier-border);border-radius:8px;touch-action:manipulation}
+.mg-graph .mg-node:is([data-graph-keyword-role=match],.mg-inspected,[aria-pressed=true]){border-color:var(--mg-line-proof)}
 .mg-graph .mg-node.is-missing{border-color:var(--text-error);border-style:dashed}
 .mg-graph .mg-node .mg-kind-dot{position:absolute;left:8px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--mg-kind,#9aa3ad)}
 .mg-card-title,.mg-graph .mg-id{position:absolute;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;right:6px;line-height:1.1}
 .mg-card-title{left:23px;top:7px;font-size:13px}
 .mg-graph .mg-id{left:10px;top:25px;color:var(--text-muted);font-size:11px}
+.mg-graph .mg-node[aria-pressed=true] .mg-id{color:inherit}
 .mg-graph .mg-root .mg-card-title{font-weight:650}
 .mg-lane-label{position:absolute;transform:translate(-50%,-85%);white-space:nowrap;color:var(--text-muted);font-size:12px;font-weight:600}
 
@@ -270,7 +274,7 @@
 }
 
 /* The keyword filter is collapsed by default, with active results and clear always visible. */
-.mg-keyword-tools{display:flex;align-items:flex-start;flex-wrap:wrap;gap:.4rem;min-width:0;margin:.35rem 0}
+.mg-keyword-tools{display:flex;align-items:flex-start;flex-wrap:wrap;gap:.4rem;min-width:0;margin:0}
 .mg-keyword-details{min-width:0;max-width:100%}
 .mg-keyword-details summary{cursor:pointer;font-weight:650}
 .mg-keyword-fields{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;min-width:0;margin:.3rem 0}
@@ -278,10 +282,7 @@
 .mg-keyword-entry input[type=search]{width:min(14rem,100%);max-width:100%;min-width:5rem}
 .mg-keyword-status{font-size:.85em;overflow-wrap:anywhere;color:var(--text-muted)}
 .mg-keyword-tools [hidden],.mg-node[hidden]{display:none}
-.mg-keyword-compact{margin:0}
-.mg-graph .mg-node[data-graph-keyword-role=match]:not(.is-selected){border-color:var(--interactive-accent)}
-.mg-graph .mg-node[data-graph-keyword-role=neighbor]:not(.is-selected):not(:focus){opacity:.68}
-.mg-overview-display.mg-overview-compact:not(.mg-overview-focused) .mg-overview-node.mg-keyword-priority .mg-overview-label:not(.mg-overview-label-occluded):not(.mg-label-offscreen){visibility:visible}
+.mg-overview-display.mg-overview-compact:not(.mg-graph-focused) .mg-overview-node.mg-keyword-priority .mg-overview-label:not(.mg-overview-label-occluded):not(.mg-label-offscreen){visibility:visible}
 @media(pointer:coarse){.mg-keyword-details summary,.mg-keyword-context{min-height:44px}}
 
 .mg-chapter-reader .mg-chapter-pair { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: .35rem; align-items: center; }
