@@ -63,8 +63,8 @@ function inspectMathRangeChanges(before, after, changes) {
 function createMathRangeExtension({ RangeSet, RangeValue, StateField, StateEffect }) {
   const rebuildEffect = StateEffect.define();
   class MathRangeValue extends RangeValue {
-    constructor(id) { super(); this.id = id; }
-    eq(other) { return this.id === other.id; }
+    constructor(id,kind) { super(); this.id = id; this.kind = kind; }
+    eq(other) { return this.id === other.id && this.kind === other.kind; }
   }
   // Paragraph insertion at the first body's first position belongs to it.
   MathRangeValue.prototype.startSide = -1;
@@ -73,7 +73,7 @@ function createMathRangeExtension({ RangeSet, RangeValue, StateField, StateEffec
     const parsed = scanMathRanges(doc);
     return {
       phase: parsed.limited ? "limited" : "ready",
-      set: RangeSet.of(parsed.ranges.map(r => new MathRangeValue(r.id).range(r.from, r.to)), true),
+      set: RangeSet.of(parsed.ranges.map(r => new MathRangeValue(r.id,r.data.kind).range(r.from, r.to)), true),
       fullScannedLines: parsed.examined, inspectedLines: 0
     };
   }
@@ -396,7 +396,7 @@ function mgReadingHotIndex(mirror){
           for(;l<=h&&k<64&&!this.line(l).trim();l++,k++);
           for(;h>=l&&k<64&&!this.line(h).trim();h--,k++);
           if(k>=64)return;
-          known={id:id.id,a:l,b:h,open,close};ranges.set(id.id,known);
+          known={id:id.id,kind:id.kind,a:l,b:h,open,close};ranges.set(id.id,known);
         }
         if(known.a<=s&&known.b>=e)result=known;
       });
@@ -430,7 +430,7 @@ function mgReadingIndex(text) {
     while(b>=a&&!lines[b].trim())b--;
     // The nonblank content position excludes preceding boundary pairs.
     // It's already available from this pass; never scan prose to find matches.
-    if(a<=b)ranges.push({id:p.id,a,b,open:p.startLine-1,close:p.endLine+1,order:prefix[a]-2*ranges.length});
+    if(a<=b)ranges.push({id:p.id,kind:p.data.kind,a,b,open:p.startLine-1,close:p.endLine+1,order:prefix[a]-2*ranges.length});
   }
   return {
     ranges,count:lines.length,line:n=>lines[n],from:n=>offsets[n],end:n=>offsets[n+1],
@@ -530,6 +530,20 @@ function newReadingSession(shared){
   // One source authority per open file, regardless of how many preview panes
   // share it. A page owns section coordinates, never a separate disk clock.
   const sources=new Map();
+  // The bounded palette belongs to our overlay, never the note or editor.
+  // A saved override (or reset) repaints via inheritance, even across windows.
+  let palette="";
+  function refreshPalette(){
+    let next="";
+    for(const [key,{color}] of Object.entries({...GRAPH_BUILTIN_KINDS,...plugin.settings.nodeKinds})){
+      if(GRAPH_KIND_KEY.test(key)&&GRAPH_COLOR.test(color))next+="--mg-reading-kind-"+key+":"+color+";";
+    }
+    if(next===palette)return;
+    palette=next;
+    for(const channel of sources.values())for(const page of channel.pages)
+      if(page.anchor)page.anchor.style.cssText=palette;
+  }
+  refreshPalette();
   function join(page){
     if(page.channel)return page.channel;
     const path=page.path;
@@ -566,7 +580,94 @@ function newReadingSession(shared){
   // Detached elements must not be retained by the plugin or polled each frame.
   const deferred=new WeakMap();
   let live=true;
+  // One optional control in the active note's gutter, not a control per
+  // range. Never listen on the document, edit the Markdown or intercept text.
+  let activeAction=null;
+  function syncAction(page){
+    const {root}=page;
+    const host=plugin.settings.readingDependencyButton===true&&page.layer?.isConnected&&
+      root.closest(".markdown-preview-view");
+    if(page.action?.host===host)return;
+    page.action?.dispose();
+    if(!host)return;
+    const doc=root.ownerDocument;
+    let holder,button,hit=null;
+    function hide(){
+      if(!hit)return;
+      // Removing a focused button can dispatch focusout synchronously.
+      hit=null;if(activeAction===action)activeAction=null;
+      holder.remove();
+    }
+    function ready(){
+      const view=plugin.app.workspace.activeLeaf?.view,snapshot=page.channel?.snapshot;
+      return live&&page.action===action&&parents.get(root)===page&&page.index&&page.channel&&page.layer?.isConnected&&
+        !page.quarantine&&!page.proposal&&!page.channel?.read&&!page.channel?.structural&&
+        (!snapshot||snapshot.file===page.file&&!changed(snapshot)&&snapshot.text===page.source)&&
+        view?.getMode?.()==="preview"&&view.file===page.file&&view.containerEl?.contains(root);
+    }
+    function open(event){
+      if(!hit||event.defaultPrevented||event.button!==0)return;
+      const {el,part,epoch}=hit,snapshot=page.channel?.snapshot;
+      const current=()=>ready()&&page.epoch===epoch&&page.channel?.snapshot===snapshot&&
+        part.node.isConnected&&!part.withdrawn&&
+        mgReadingPreviewRoot(part.node)===root&&page.owners.get(el)?.parts.includes(part)&&stillOwned(page,el);
+      hide();
+      if(current())void plugin.openReadingNodeDependencies(part.range.id,page.path,current,snapshot?null:page.source);
+    }
+    function enter(event){
+      const target=event.target;
+      if(event.buttons||event.pointerType==="touch"||doc.getSelection()?.isCollapsed===false||
+         !ready()||mgReadingPreviewRoot(target)!==root||target.closest(".mg-overview-surface, .mg-reader-side"))return hide();
+      // Between a narrow paragraph and its gutter the pointer can cross
+      // bare sizer padding. Only an actual different passage may retarget it.
+      if(target===root)return;
+      let el=target;
+      while(el&&el!==root&&!page.owners.has(el))el=el.parentElement;
+      const owner=page.owners.get(el);
+      if(!owner?.valid||owner.child?.dead)return hide();
+      const part=owner.parts.find(p=>!p.withdrawn&&p.node.contains(target));
+      if(!part||!part.node.isConnected)return hide();
+      if(hit?.part===part&&hit.epoch===page.epoch)return;
+      // Reuse the last paint's measurements in scroll-relative coordinates.
+      // Only this fragment needs to have a verified, visible box.
+      const g=page.lastPaint?.bounds,b=page.lastPaint?.boxes.get(part.node);
+      if(!g||!b||b.width<1||b.height<1)return hide();
+      const {rootBox,anchorBox,left,right,sx,sy}=g;
+      const end=Math.max(rootBox.right,b.right),start=Math.min(rootBox.left,b.left);
+      const x=end+33*sx<=right?end+9*sx:start-33*sx;
+      if(x<left||x+24*sx>right)return hide();
+      if(!holder){
+        holder=doc.createElement("div");holder.className="mg-reading-action";
+        button=doc.createElement("button");button.type="button";button.className="mg-reading-dependencies";
+        if(typeof setIcon==="function")setIcon(button,"network");else button.textContent="⑂";
+        button.onclick=open;holder.appendChild(button);
+      }
+      if(activeAction!==action)activeAction?.hide();
+      activeAction=action;hit={el,part,epoch:page.epoch};
+      button.title=graphText(plugin.settings,"readingDependencyOpen");button.setAttribute("aria-label",button.title);
+      button.style.left=(x-anchorBox.left)/sx+"px";
+      button.style.top=(b.top-anchorBox.top)/sy+"px";
+      if(!holder.isConnected)page.anchor.after(holder);
+    }
+    function exit(event){
+      if(event.type==="focusout"?host.contains(event.relatedTarget):button&&doc.activeElement===button)return;
+      hide();
+    }
+    const events=[[root,"pointerover",enter],[root,"focusin",enter],[root,"pointerdown",hide],
+      [host,"pointerleave",exit],[host,"focusout",exit]];
+    const action=page.action={host,hide,dispose(){
+      hide();if(button)button.onclick=null;
+      for(const [el,name,fn] of events)el.removeEventListener(name,fn);
+      page.action=null;
+    }};
+    for(const [el,name,fn] of events)el.addEventListener(name,fn);
+  }
+  function refreshSettings(){
+    refreshPalette();
+    for(const channel of sources.values())for(const page of channel.pages)syncAction(page);
+  }
   function resetInk(page) {
+    page.action?.dispose();
     const {root,win}=page;
     if(page.raf!==null)win.cancelAnimationFrame(page.raf);
     page.raf=null;page.probes=null;page.lastPaint=null;
@@ -590,7 +691,7 @@ function newReadingSession(shared){
     if(!live||!page.observer||parents.get(page.root)!==page)return;
     // Structural changes, removals and resize notifications win over local probes.
     if(!node)page.probes=null;
-    else if(page.lastPaint){
+    else if(page.lastPaint?.canProbe){
       if(page.raf===null)page.probes=new Set();
       page.probes?.add(node);
     }
@@ -609,24 +710,25 @@ function newReadingSession(shared){
     const rootBox=root.getBoundingClientRect(),anchorBox=anchor.getBoundingClientRect(),viewBox=preview.getBoundingClientRect();
     const sx=anchorBox.width/anchor.offsetWidth,sy=rootBox.height/root.offsetHeight;
     if(!(sx>0&&sy>0&&Number.isFinite(sx)&&Number.isFinite(sy)&&rootBox.height>1))return null;
-    const leftEdge=Math.max(rootBox.left-8*sx,viewBox.left+(preview.clientLeft||0)*sx);
-    const rightEdge=Math.min(rootBox.right+8*sx,viewBox.left+((preview.clientLeft||0)+preview.clientWidth)*sx);
+    const left=viewBox.left+(preview.clientLeft||0)*sx,right=left+preview.clientWidth*sx;
+    const leftEdge=Math.max(rootBox.left-8*sx,left);
+    const rightEdge=Math.min(rootBox.right+8*sx,right);
     if(rightEdge-leftEdge<2)return null;
     const stamp=[rootBox.left,rootBox.top,rootBox.width,rootBox.height,anchorBox.left,anchorBox.top,
       sx,sy,leftEdge,rightEdge,preview.clientWidth,viewBox.height].join(":");
-    return {rootBox,anchorBox,sx,sy,leftEdge,rightEdge,stamp};
+    return {rootBox,anchorBox,left,right,sx,sy,leftEdge,rightEdge,stamp};
   }
   function paint(page){
     const {root,probes,lastPaint}=page;
     page.probes=null;page.lastPaint=null;
-    const parts=[],measurements=new Map();
-    if(!page.index||page.proposal?.hot){page.layer?.replaceChildren();return;}
+    const parts=[],measurements=new WeakMap();
+    if(!page.index||page.proposal?.hot){page.action?.hide();page.layer?.replaceChildren();return;}
     // The native host may preserve the sizer but replace its siblings.
     if(page.layer&&(!page.layer.isConnected||page.anchor?.parentNode!==root.parentNode)){
       page.anchor?.remove();page.anchor=null;page.layer=null;
     }
-    const layout=probes&&lastPaint?geometry(page):null;
-    if(layout&&layout.stamp===lastPaint.stamp&&root.ownerDocument.fonts?.status!=="loading"){
+    const layout=probes&&lastPaint?.canProbe?geometry(page):null;
+    if(layout&&layout.stamp===lastPaint.bounds.stamp&&root.ownerDocument.fonts?.status!=="loading"){
       let same=true;
       for(const node of page.tracked.keys())if(!root.contains(node)){same=false;break;}
       for(const node of probes){
@@ -637,6 +739,7 @@ function newReadingSession(shared){
       }
       if(same){page.lastPaint=lastPaint;return;}
     }
+    page.action?.hide();
     for(const entry of page.owners.values())for(const p of entry.parts){
       if(!entry.valid||p.withdrawn||!root.contains(p.node))continue;
       let box=measurements.get(p.node);
@@ -649,12 +752,14 @@ function newReadingSession(shared){
       // native sizer and its descendants don't gain a new containing block.
       page.anchor=root.ownerDocument.createElement("div");
       page.anchor.className="mg-reading-range-anchor";
+      page.anchor.style.cssText=palette;
       page.anchor.setAttribute("aria-hidden","true");
       page.layer=root.ownerDocument.createElement("div");
       page.layer.className="mg-reading-range-layer";
       page.anchor.appendChild(page.layer);
       root.after(page.anchor);
     }
+    if(plugin.settings.readingDependencyButton===true)syncAction(page);
     const bounds=layout||geometry(page);
     if(!bounds){page.layer.replaceChildren();return;}
     const {rootBox,anchorBox,sx,sy,leftEdge,rightEdge}=bounds;
@@ -674,6 +779,7 @@ function newReadingSession(shared){
       left=Math.max(base.left+1*sx,left-7*sx);right=Math.min(base.right-1*sx,right+7*sx);
       if(right<=left)continue;
       outlines.push({
+        kind:r.range.kind,
         cls:MGR_FRAME+(r.s===r.range.a?" mg-reading-range-top":"")+
           (r.e===r.range.b?" mg-reading-range-bottom":""),
         x:(left-base.left)/sx,y:(top-base.top)/sy,w:(right-left)/sx,h:(bottom-top)/sy
@@ -692,16 +798,20 @@ function newReadingSession(shared){
       if(!el){el=root.ownerDocument.createElement("div");layer.appendChild(el);}
       if(el.className!==b.cls)el.className=b.cls;
       const value=b.x+":"+b.y+":"+b.w+":"+b.h;
-      if(el.dataset.mgRect!==value){
+      if(el.dataset.mgRect!==value||el.dataset.mgKind!==b.kind){
         el.dataset.mgRect=value;
-        el.style.cssText="left:"+b.x+"px;top:"+b.y+"px;width:"+b.w+"px;height:"+b.h+"px";
+        // Only the canonical, validated kind key may enter a variable name.
+        const kind=el.dataset.mgKind=GRAPH_KIND_KEY.test(b.kind)?b.kind:"unknown";
+        el.style.cssText="left:"+b.x+"px;top:"+b.y+"px;width:"+b.w+"px;height:"+b.h+"px;"+
+          "--mg-reading-range-ink:var(--mg-reading-kind-"+kind+",var(--mg-reading-kind-unknown));";
       }
     }
     while(layer.childElementCount>outlines.length)layer.lastElementChild.remove();
-    if(parts.length===page.totalParts&&parts.length===page.owners.size&&
-       parts.every(p=>{const b=measurements.get(p.node);return b.width>=1&&b.height>=1;})){
-      page.lastPaint={stamp:bounds.stamp,boxes:new WeakMap(measurements)};
-    }
+    // Mixed pages still have useful fragment geometry. Only a complete,
+    // one-to-one paint may qualify for a local layout probe on the next edit.
+    const canProbe=parts.length===page.totalParts&&parts.length===page.owners.size&&
+      parts.every(p=>{const b=measurements.get(p.node);return b.width>=1&&b.height>=1;});
+    page.lastPaint={bounds,boxes:measurements,canProbe};
   }
   function syncParts(page,oldParts,newParts){
     if(oldParts.length===newParts.length&&oldParts.every((p,i)=>p.node===newParts[i].node))return;
@@ -743,7 +853,7 @@ function newReadingSession(shared){
     // can preserve geometry. Never infer that from string length alone.
     const ownerHere=page.owners.get(el),p=ownerHere?.parts[0];
     let local=false;
-    if(page.lastPaint&&ownerHere?.valid&&ownerHere.parts.length===1&&p.node===el&&
+    if(page.lastPaint?.canProbe&&ownerHere?.valid&&ownerHere.parts.length===1&&p.node===el&&
        next?.doc&&change&&change.length===change.newLength&&change.iterChangedRanges){
       let n=0;
       change.iterChangedRanges((a,b,c,d)=>{
@@ -1235,7 +1345,7 @@ function newReadingSession(shared){
     const a=owner.parts[0],b=parts[0];
     const probe=prev&&(prev.valid||edited===prev)&&page.docId===id&&parts.length===1&&
       owner.parts.length===1&&a.node===el&&b.node===el&&a.start===b.start&&a.end===b.end&&
-      a.s===b.s&&a.e===b.e&&a.range.id===b.range.id&&a.range.a===b.range.a&&a.range.b===b.range.b;
+      a.s===b.s&&a.e===b.e&&a.range.id===b.range.id&&a.range.kind===b.range.kind&&a.range.a===b.range.a&&a.range.b===b.range.b;
     syncParts(page,owner.parts,parts);
     owner.parts=parts;owner.valid=parts.length>0;
     page.owners.set(el,owner);
@@ -1319,10 +1429,10 @@ function newReadingSession(shared){
     }
     return false;
   }
-  return {accept,settled,structural,vaultChanged,reveal,dispose};
+  return {accept,settled,structural,vaultChanged,reveal,refreshSettings,dispose};
 }
 
-const {MarkdownRenderChild,editorInfoField,editorLivePreviewField}=require("obsidian");
+const {MarkdownRenderChild,editorInfoField,editorLivePreviewField,setIcon}=require("obsidian");
 const canRead=typeof MarkdownRenderChild==="function"&&typeof plugin.registerMarkdownPostProcessor==="function";
 // The host owns each render child. A detached hook must not hold a prior
 // session, source, owner, context or observer; never retarget it across hosts.
@@ -1338,7 +1448,8 @@ const shared={mirror:null};
 const editors=new Set();
 let session=null,index=null,disposed=false;
 function reading(enabled){
-  if(disposed||!canRead||!!session===enabled)return;
+  if(disposed||!canRead)return;
+  if(!!session===enabled){session?.refreshSettings();return;}
   if(enabled){
     if(index){
       shared.mirror=mgReadingMirror(index,editorInfoField);

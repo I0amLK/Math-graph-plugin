@@ -80,6 +80,14 @@
 .mg-overview-toolbar .mg-view-actions button:not(:hover,:active,[aria-expanded=true],[aria-pressed=true]) {
   box-shadow: none; background: transparent;
 }
+.mg-dependency-scope {
+  display: inline-flex; padding: 2px; border-radius: var(--radius-m,8px);
+  background: var(--background-secondary); border: 1px solid var(--background-modifier-border);
+}
+.mg-overview-toolbar .mg-dependency-scope button { padding-inline: .6em; border-radius: var(--radius-s,5px); }
+.mg-overview-toolbar .mg-dependency-scope button[aria-pressed=true] {
+  color: var(--text-normal); background: var(--background-primary); box-shadow: var(--shadow-s,0 1px 2px #0002);
+}
 .mg-overview-toolbar .mg-view-zoom {
   border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m,8px);
 }
@@ -198,7 +206,7 @@
 }
 .mg-graph-frame:not(.mg-graph-focused,.mg-overview-dragging) .mg-graph-item[data-graph-keyword-role=neighbor] {opacity:.68}
 .mg-overview-label {
-  position:absolute;display:block;white-space:nowrap;pointer-events:none;
+  position:absolute;display:block;white-space:nowrap;pointer-events:auto;
   line-height:1;transform:translate(-50%,-84%);font-size:var(--mg-base-label-size,12px);font-weight:550;
   border-radius:max(2px,.16em);outline:max(1px,.075em) solid var(--background-modifier-border);outline-offset:max(2px,.15em);
 }
@@ -303,6 +311,19 @@
 .mg-math-range-layer .mg-math-range-frame.mg-range-top{border-block-start:1px solid var(--mg-math-range-border,var(--background-modifier-border-hover,var(--text-muted,currentColor)))}
 .mg-math-range-layer .mg-math-range-frame.mg-range-bottom{border-block-end:1px solid var(--mg-math-range-border,var(--background-modifier-border-hover,var(--text-muted,currentColor)))}
 
+/* The optional control is a sibling of the decorative, aria-hidden ink. */
+.markdown-preview-view .mg-reading-action {
+  position: relative; block-size: 0; pointer-events: none; z-index: 2;
+}
+.markdown-preview-view .mg-reading-action button.mg-reading-dependencies {
+  position: absolute; pointer-events: auto; width: 24px; height: 24px; padding: 0;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: var(--text-muted); background: var(--background-secondary); border-radius: 6px;
+  box-shadow: none; --icon-size: 15px;
+}
+.markdown-preview-view .mg-reading-action button:is(:hover,:focus-visible) {
+  color: var(--text-normal); background: var(--background-modifier-hover);
+}
 /* Reading view only, passive ink over the host's own flow. */
 .markdown-preview-view .mg-reading-range-anchor {
   position: relative; display: block; block-size: 0; inline-size: 100%;
@@ -313,17 +334,17 @@
 }
 .markdown-preview-view .mg-reading-range-frame {
   position: absolute; box-sizing: border-box; pointer-events: none;
-  --mg-reading-range-basis: #4c596a;
-  --mg-reading-range-stroke: var(--mg-reading-range-basis);
+  --mg-reading-range-basis: black;
+  --mg-reading-range-stroke: var(--mg-reading-range-ink, var(--mg-reading-range-basis));
   border-inline: 1px solid var(--mg-reading-range-stroke);
   background: var(--mg-reading-range-fill, transparent);
 }
 .theme-dark .markdown-preview-view .mg-reading-range-frame {
-  --mg-reading-range-basis: #a9b6c6;
+  --mg-reading-range-basis: white;
 }
 @supports (color: color-mix(in srgb, black, white)) {
   .markdown-preview-view .mg-reading-range-frame {
-    --mg-reading-range-stroke: color-mix(in srgb, var(--mg-reading-range-basis) 72%, var(--color-accent, var(--interactive-accent, #7688a6)));
+    --mg-reading-range-stroke: color-mix(in srgb, var(--mg-reading-range-ink, var(--mg-reading-range-basis)) 80%, var(--mg-reading-range-basis));
   }
 }
 @media (forced-colors: active) {

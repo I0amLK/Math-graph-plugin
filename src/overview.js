@@ -257,12 +257,27 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     canvas.invalidate();
   }
   const foldedNode=id=>book&&collapsed.has(byId.get(id)?.bookGroup);
-  const baseNodeVisible=id=>byId.has(id)&&!hiddenKinds.has(kindsById.get(id))&&!foldedNode(id);
+  let dependencyIds=null,auxButton=null;
+  const inScope=id=>!dependencyIds||dependencyIds.has(id);
+  const baseNodeVisible=id=>inScope(id)&&byId.has(id)&&!hiddenKinds.has(kindsById.get(id))&&!foldedNode(id);
   const nodeVisible=id=>baseNodeVisible(id)&&(!keyword||keyword.visible.has(id));
-  const edgeVisible=e=>(showAux||!e.aux)&&nodeVisible(e.source)&&nodeVisible(e.target);
+  const includeEdge=e=>!e.aux||showAux&&!dependencyIds;
+  const edgeVisible=e=>includeEdge(e)&&nodeVisible(e.source)&&nodeVisible(e.target);
+  function* prerequisitesOf(id){
+    // Index direction is result -> prerequisite, opposite the arrows drawn.
+    for(const {e} of incident.get(id)||[])if(!e.aux&&e.source===id)yield e.target;
+  }
+  function setDependencyScope(ids){
+    if(!alive())return;
+    stopOverviewMotion();
+    dependencyIds=ids;
+    auxButton.disabled=!!ids;
+    bookControls?.syncTypes();
+    updateVisibility();highlight(pinned);
+  }
   function* keywordNeighbors(id){
     for(const {e} of incident.get(id)||[]){
-      if(!showAux&&e.aux)continue;
+      if(!includeEdge(e))continue;
       yield e.source===id?e.target:e.source;
     }
   }
@@ -542,10 +557,10 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     if(!alive()||grouped&&!proofIsCurrent())return;
     centerRevision++;
     if(book)setBookTab(id);
-    clearBundle();pinned=id;highlight(id);
+    const shown=byId.get(id);
+    clearBundle();pinned=id;dependencyScope?.select(shown.neighborhoodSource?null:id);highlight(id);
     scheduleLabels();
     const rev=reader.rev+1;
-    const shown=byId.get(id);
     const result=grouped?reader.show(shown):reader.show(shown,resolve,alive);
     void result.then(()=>{
       if(alive()&&readTop&&pinned===id&&reader.rev===rev)reader.body.scrollTop=readTop;
@@ -559,9 +574,10 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     // Capture on the HTML hit target so native mouse double-clicks keep their target.
     (vertices.get(node)||pic).setPointerCapture?.(ev.pointerId);
     if(fingers.size>=2){mouseClicks=[];pinch={...pair(),x,y,z};drag=null;return;}
-    drag={node,p,base:node?{...positions.get(node)}:{x,y},moved:false,id:ev.pointerId};
+    const tap=!node&&ev.target===pic&&ev.isPrimary!==false&&(pinned||selectedBundle)?{x:ev.clientX,y:ev.clientY}:null;
+    drag={node,p,tap,base:node?{...positions.get(node)}:{x,y},moved:false,id:ev.pointerId};
   };
-  const resetSelection=()=>{centerRevision++;clearBundle();pinned=null;highlight(null);reader.clear();};
+  const resetSelection=()=>{centerRevision++;clearBundle();pinned=null;dependencyScope?.select(null);highlight(null);reader.clear();};
   const focusNode=(id,prior=null)=>{
     if(grouped||!alive())return;
     if(hood){
@@ -580,6 +596,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     const exit=()=>{
       const surface=focused;focused=null;surface?.dispose();
       focusTools.hidden=true;focusPane.hidden=true;pane.hidden=false;
+      if(prior?.scopeRoot!=null)dependencyScope?.setRoot(prior.scopeRoot);
       if(oldSelection!==pinned){
         if(oldSelection&&nodeVisible(oldSelection))activate(oldSelection,prior?.readTop);
         else resetSelection();
@@ -591,7 +608,8 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     focused=new NodeGraphSurface(app,getIndex,id,focusPane,exit,tr(book?"backOverview":note?"backNote":cross?"backCross":"backPaper"),settings,layoutMode);
     void focused.draw();
   };
-  const {bar:controls,actions,search,focus}=graphToolbar(pane,tr,{
+  const {bar:controls,actions,search,focus,scope:dependencyScope}=graphToolbar(pane,tr,{
+    dependencies:grouped?null:{selected:pinned,prerequisites:prerequisitesOf,refresh:setDependencyScope},
     keyword:keywordSettings,onKeyword:applyKeyword,
     readerLabel:request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),
     onRead:()=>reader.scrollTo(),onFocus:grouped?null:()=>focusNode(pinned),
@@ -626,7 +644,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   undoButton.disabled=true;
   undoButton.setAttribute("title",tr("undoArrangeHelp"));
   if(!grouped){
-    const auxButton=button(options,tr("hideAux"),()=>{
+    auxButton=button(options,tr("hideAux"),()=>{
       stopOverviewMotion();
       showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
     });
@@ -676,7 +694,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   if(book){
     bookControls=buildBookControls(controlsMount,filters,tr,bookGroups,rankRows,collapsed,
       {setMetric:setBookMetric,setDepth:setBookDepth,setGroups:setBookGroups,reveal:revealBook,
-        hasHiddenTypes:()=>hiddenKinds.size>0,rankTypeVisible:kind=>!hiddenKinds.has(kind)});
+        hasRankFilter:()=>hiddenKinds.size>0||!!dependencyIds,rankNodeVisible:n=>inScope(n.id)&&!hiddenKinds.has(n.kind)});
     bookControls.syncMetric(metric,depth);
   }
   if(cross){
@@ -775,12 +793,21 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     else if(old.moved&&(!old.node||!motion.release()))scheduleLabels();
     if(commit&&old.node&&!old.moved){
       if(ev.pointerType==="mouse"){
-        mouseClicks.push({id:old.node,selected:pinned,readTop:reader.body.scrollTop});
+        mouseClicks.push({id:old.node,selected:pinned,scopeRoot:dependencyScope?.root,readTop:reader.body.scrollTop});
         if(mouseClicks.length>2)mouseClicks.shift();
       }else mouseClicks=[];
       activate(old.node);
-    }else mouseClicks=[];
+    }else{
+      mouseClicks=[];
+      if(commit&&!old.moved&&old.tap&&(pinned||selectedBundle)&&alive()&&
+         graphBlankTap(ev,old.tap,pic,layer,canvas.canvas,pixelScale*z,visibleScene.edges))resetSelection();
+    }
   };
+  pane.addEventListener("keydown",ev=>{
+    if((pinned||selectedBundle)&&!drag&&!pinch&&alive()&&graphSelectionEscape(ev,pic)){
+      bundleFocus=bundleHover=null;resetSelection();
+    }
+  });
   pic.addEventListener("pointerup",ev=>finish(ev,true));
   pic.addEventListener("pointercancel",ev=>finish(ev,false));
   pic.addEventListener("lostpointercapture",ev=>finish(ev,false));
@@ -791,7 +818,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     if(a.id!==b.id||(targetId&&targetId!==b.id))return;
     ev.preventDefault();focusNode(b.id,a);
   });
-  pic.addEventListener("wheel",ev=>{ev.preventDefault();const [px,py]=pointer(ev);zoom(Math.exp(Math.max(-.3,Math.min(.3,-ev.deltaY*.002))),px,py);},{passive:false});
+  pic.addEventListener("wheel",ev=>{if(drag)drag.tap=null;ev.preventDefault();const [px,py]=pointer(ev);zoom(Math.exp(Math.max(-.3,Math.min(.3,-ev.deltaY*.002))),px,py);},{passive:false});
   renderPositions();updateVisibility();
   if(groupState.layoutCameras[layoutMode]){({x,y,z,minZoom}=groupState.layoutCameras[layoutMode]);transform();}
   else{fitGraph();transform();}

@@ -157,9 +157,11 @@ function graphLauncherContext(plugin,options={}){
   const hint=graphLaunchSpot(local,entry?.parsed?.ranges,line);
   const spot=hint&&graphLaunchStable(plugin,editor,path,entry,hint)?hint:null;
   const inspect=cursor&&(!local||!!hint||!plugin.graphRefresh?.witnesses?.stable?.(path,entry));
-  const route=inspect?{...cursor,...graphEntryScope(plugin,file)}:null;
-  const readScope=!editor&&options.source!=="file"&&local?.length===1?graphEntryScope(plugin,file):null;
-  return {file,path,cursor,local,paperId,book,snapshot,line,spot,route,readScope,editing:!!editor};
+  const current=ws.activeLeaf?.view?.file===file&&ws.getActiveFile()===file;
+  const scope=current?graphEntryScope(plugin,file):null;
+  const route=inspect?{...cursor,...(scope||graphEntryScope(plugin,file))}:null;
+  const readScope=!editor&&options.source!=="file"&&local?.length===1?(scope||graphEntryScope(plugin,file)):null;
+  return {file,path,cursor,local,paperId,book,snapshot,line,spot,route,readScope,editing:!!editor,scope};
 }
 function graphLauncherActions(context){
   if(!context)return [];
@@ -168,6 +170,7 @@ function graphLauncherActions(context){
   if(focus)actions.push({...route,readScope,kind:"node",id:focus.id,precise:!!spot,
     title:shortGraphText(focus.title||focus.id,75),label:"graphLauncherNode",icon:"circle-dot"});
   else if(route)actions.push({...route,kind:"node",label:"graphLauncherCursor",icon:"circle-dot"});
+  if(context.scope)actions.push({kind:"dependencies",scope:context.scope,label:"graphLauncherDependencies",icon:"list-tree"});
   if(!local||local.length)actions.push({kind:"note",label:"graphLauncherNote",icon:"file-text"});
   actions.push({kind:"neighborhood",label:"graphLauncherNeighborhood",icon:"waypoints"});
   if(paperId){

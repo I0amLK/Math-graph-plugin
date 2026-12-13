@@ -172,7 +172,7 @@ function organicLocalGeometry(graph,available,settings){
 }
 const FOCUS_ZOOM_STEPS=Object.freeze([75,90,100,125,150,175,200]);
 const FOCUS_ZOOM_DEFAULT=2;
-function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null,adjacent) {
+function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null,adjacent,neighbors=id=>adjacent.get(id)) {
   const settings=index.settings,tr=graphTranslator(settings);
   const available=Math.round(container.clientWidth||container.getBoundingClientRect().width||600);
   const organic=layoutMode==="overview";
@@ -195,15 +195,19 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   const updatePanReady=()=>holder.classList.toggle("mg-graph-pan-ready",canPan());
   const finishPan=(event)=>{
     if(!pan||(event&&event.pointerId!==pan.id))return;
-    const {id}=pan;
+    const old=pan,{id}=old;
     pan=null;
     holder.classList.remove("mg-graph-pan-active");
     if(stage.hasPointerCapture?.(id))stage.releasePointerCapture(id);
+    if(event?.type==="pointerup"&&!old.moved&&selected!=null&&
+       graphBlankTap(event,old,stage,layer,canvas.canvas,worldScale(),painter.curves))onSelect(null);
   };
   const startPan=(event)=>{
-    if(pan||event.pointerType!=="mouse"||event.button!==0||event.isPrimary===false||
-       event.target?.closest?.(".mg-node")||!canPan())return;
-    pan={id:event.pointerId,x:event.clientX,y:event.clientY,left:holder.scrollLeft,top:holder.scrollTop,moved:false};
+    if(pan){pan.moved=true;return;}
+    if(event.button!==0||event.isPrimary===false||event.target!==stage)return;
+    const scroll=event.pointerType==="mouse"&&canPan();
+    if(!scroll&&selected==null)return;
+    pan={id:event.pointerId,scroll,x:event.clientX,y:event.clientY,left:holder.scrollLeft,top:holder.scrollTop,moved:false};
     try{stage.setPointerCapture?.(event.pointerId);}catch{}
   };
   const movePan=(event)=>{
@@ -211,14 +215,21 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     if(!(event.buttons&1)){finishPan(event);return;}
     const dx=event.clientX-pan.x,dy=event.clientY-pan.y;
     if(!pan.moved){
-      if(Math.hypot(dx,dy)<4)return;
+      if(Math.hypot(dx,dy)<(event.pointerType==="touch"?7:4))return;
       pan.moved=true;
+      if(!pan.scroll)return;
       holder.classList.add("mg-graph-pan-active");
     }
+    if(!pan.scroll)return;
     if(event.cancelable)event.preventDefault();
     holder.scrollLeft=pan.left-dx;
     holder.scrollTop=pan.top-dy;
   };
+  const stopTap=()=>finishPan();
+  const escape=ev=>{if(!pan&&selected!=null&&graphSelectionEscape(ev,stage))onSelect(null);};
+  const keys=stage.closest?.(".mg-focus-pane, .mg-modal")||stage;
+  keys.addEventListener("keydown",escape);
+  stage.addEventListener("wheel",stopTap,{passive:true});
   stage.addEventListener("pointerdown",startPan);
   stage.addEventListener("pointermove",movePan);
   stage.addEventListener("pointerup",finishPan);
@@ -251,15 +262,15 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   });
   const painter={curves};
   const cards=new Map(),syncNeighbors=graphNeighbors(holder,cards);
-  let inspected=null,hover=null,focused=null,filter=null;
-  function inspect(){
+  let inspected=null,hover=null,focused=null,filter=null,scope=null;
+  function inspect(refresh=false){
     const id=[hover,focused,selected].find(key=>cards.has(key)&&!cards.get(key).hidden)??null;
-    if(inspected===id)return;
+    if(!refresh&&inspected===id)return;
     cards.get(inspected)?.classList.remove("mg-inspected");
     inspected=id;
     cards.get(id)?.classList.add("mg-inspected");
     const near=new Set(id?[id]:[]);
-    if(id)for(const key of adjacent.get(id)||[])near.add(key);
+    if(id)for(const key of neighbors(id)||[])if(!cards.get(key)?.hidden)near.add(key);
     syncNeighbors(near);
     canvas.invalidate();
   }
@@ -321,6 +332,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   holder.addEventListener("scroll",canvas.invalidate,{passive:true});
   painter.select=id=>{
     if(selected===id)return;
+    if(id==null)hover=focused=null;
     cards.get(selected)?.setAttribute("aria-pressed","false");
     cards.get(id)?.setAttribute("aria-pressed","true");
     selected=id;inspect();
@@ -343,22 +355,25 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     }
     updatePanReady();canvas.invalidate();
   };
-  painter.filter=result=>{
-    if(result===filter)return;
-    filter=result;
-    painter.curves=result?curves.filter(e=>result.visible.has(e.a)&&result.visible.has(e.b)):curves;
+  painter.filter=(result,ids=null)=>{
+    if(result===filter&&scope===ids)return;
+    filter=result;scope=ids;
+    const visible=id=>(!scope||scope.has(id))&&(!result||result.visible.has(id));
+    painter.curves=result||scope?curves.filter(e=>(!scope||!e.kind)&&visible(e.a)&&visible(e.b)):curves;
     for(const [id,card] of cards){
-      const shown=!result||result.visible.has(id);
+      const shown=visible(id);
       if(card.hidden===shown)card.hidden=!shown;
       if(result&&shown)card.setAttribute("data-graph-keyword-role",result.matches.has(id)?"match":"neighbor");
       else card.removeAttribute("data-graph-keyword-role");
     }
     if(cards.get(hover)?.hidden)hover=null;
     if(cards.get(focused)?.hidden)focused=null;
-    inspect();canvas.invalidate();
+    inspect(true);
   };
   painter.dispose=()=>{
     finishPan();
+    keys.removeEventListener("keydown",escape);
+    stage.removeEventListener("wheel",stopTap);
     stage.removeEventListener("pointerdown",startPan);
     stage.removeEventListener("pointermove",movePan);
     stage.removeEventListener("pointerup",finishPan);

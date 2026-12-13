@@ -24,7 +24,7 @@ class NodeGraphSurface {
     if(this.diagramCameras.size>48)this.diagramCameras.delete(this.diagramCameras.keys().next().value);
   }
   isCurrent(rev){return !this.closed&&this.revision===rev;}
-  async draw(restore=null) {
+  async draw(restore=null,initial=null) {
     if(this.closed)return;
     const rev=++this.revision,alive=()=>this.isCurrent(rev),root=this.root,mode=this.mode,limit=this.limit;
     this.clickOrigin=null;this.keywordControl?.dispose();this.keywordControl=null;this.rememberDiagram();
@@ -34,9 +34,9 @@ class NodeGraphSurface {
     content.createEl("p",{text:graphText(this.settings,"readerLoading"),cls:"mg-overview-status"});
     if(this.onExit||this.previous.length)button(content,this.previous.length?graphText(this.settings,"backFocus"):this.exitLabel||graphText(this.settings,"backOverview"),()=>this.back());
     try{
-      const index=await this.getIndex(alive);
+      const index=initial?null:await this.getIndex(alive);
       if(!alive())return;
-      const local=focusProjection(index,root,mode,limit);
+      const local=initial||focusProjection(index,root,mode,limit);
       if(!alive()||!local)return;
       this.index=local;this.settings=local.settings;content.empty();this.mount(local,restore,alive);
     }catch(e){
@@ -74,6 +74,8 @@ class NodeGraphSurface {
     const read=()=>this.reader.scrollTo();
     const show=(readTop=0)=>{
       const id=this.selected,reader=this.reader,n=local.nodes.get(id)||{id,title:id};
+      if(id==null){this.clickOrigin=null;reader.clear();detail.empty();detail.hidden=true;return;}
+      detail.hidden=false;
       const current=()=>alive()&&this.reader===reader&&this.selected===id;
       detail.empty();detail.createEl("strong",{text:n.title||id});
       const selectedRev=reader.rev+1;
@@ -88,12 +90,15 @@ class NodeGraphSurface {
       }).then(()=>{if(current()&&reader.rev===selectedRev&&readTop)reader.body.scrollTop=readTop;});
     };
     const canvas=graphCol.createDiv();
+    let dependencyScope=null;
+    this.scopeRoot=null;
     const select=(id,event)=>{
       if(event?.type==="click"&&event.detail===1){
-        this.clickOrigin={id,selected:this.selected,readTop:this.reader.body.scrollTop};
+        this.clickOrigin={id,selected:this.selected,scopeRoot:this.scopeRoot,readTop:this.reader.body.scrollTop};
       }else if(!event||event.detail===0)this.clickOrigin=null;
       this.selected=id; show();
       diagramPainters.get(this.holder)?.select(id);
+      dependencyScope?.select(g.depths.has(id)?id:null);
     };
     if(g.depths.size<=150 && g.edges.length<=400) {
       const key=JSON.stringify([this.root,this.mode,String(this.limit)]);
@@ -103,11 +108,25 @@ class NodeGraphSurface {
       const keywordIndex=graphKeywordEntries([...g.depths.keys()].map(id=>local.nodes.get(id)||{id}));
       const adjacent=new Map([...g.depths.keys()].map(id=>[id,new Set()]));
       for(const [a,b] of g.edges){adjacent.get(a).add(b);adjacent.get(b).add(a);}
-      let result=null;
+      // Only inspect the loaded edges. A node can also have dependencies
+      // outside this depth or direction; do not fetch those into the diagram.
+      let result=null,proof=null,scopeIds=null;
+      const prerequisites=id=>{
+        if(!proof){
+          proof=new Map([...g.depths.keys()].map(key=>[key,{deps:[],near:new Set()}]));
+          for(const [a,b,kind] of g.edges)if(!kind||kind==="proof"){
+            proof.get(a).deps.push(b);
+            proof.get(a).near.add(b);proof.get(b).near.add(a);
+          }
+        }
+        return proof.get(id).deps;
+      };
+      const scopeVisible=id=>scopeIds?scopeIds.has(id):g.depths.has(id);
+      const neighbors=id=>scopeIds?proof.get(id).near:adjacent.get(id);
       const setResult=()=>{
         if(!alive())return;
-        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
-        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
+        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),scopeVisible,neighbors,keywordSettings.context);
+        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result,scopeIds);
       };
       const getPainter=()=>diagramPainters.get(this.holder);
       const adjustZoom=offset=>{
@@ -116,10 +135,14 @@ class NodeGraphSurface {
         p.zoomTo(offset?p.zoomLevel()+offset:FOCUS_ZOOM_DEFAULT);
         syncZoom();
       };
-      const {bar,actions,search,out:zoomOut,plus:zoomIn,reset:zoomReset}=graphToolbar(content,tr,{
+      const {bar,actions,search,scope,out:zoomOut,plus:zoomIn,reset:zoomReset}=graphToolbar(content,tr,{
+        dependencies:this.mode==="related"?null:{selected:g.depths.has(this.selected)?this.selected:null,prerequisites,
+          refresh:ids=>{scopeIds=ids;this.scopeRoot=scope.root;setResult();}},
         keyword:keywordSettings,onKeyword:setResult,readerLabel:tr("readText"),onRead:read,
         onStep:adjustZoom,onReset:()=>adjustZoom(0)
       });
+      dependencyScope=scope;
+      if(g.depths.has(restore?.scopeRoot))scope?.setRoot(restore.scopeRoot);
       content.insertBefore(bar,filters);
       this.keywordControl=search;
       const syncZoom=()=>{
@@ -134,8 +157,8 @@ class NodeGraphSurface {
         this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
         const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
         restoringCamera=null;
-        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent);
-        if(result)getPainter()?.filter(result);
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent,neighbors);
+        if(result||scopeIds)getPainter()?.filter(result,scopeIds);
         syncZoom();
       };
       layoutSelect(actions,tr,this.layoutMode,value=>{
@@ -193,7 +216,8 @@ class NodeGraphSurface {
   focusNode(id,fromDouble=false){
     if(this.closed||id===this.root||!this.index?.nodes.has(id))return;
     const prior=fromDouble&&this.clickOrigin?.id===id?this.clickOrigin:null;
-    const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?.selected??this.selected,
+    const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?prior.selected:this.selected,
+      scopeRoot:prior?prior.scopeRoot:this.scopeRoot,
       left:this.holder?.scrollLeft??0,top:this.holder?.scrollTop??0,
       zoom:diagramPainters.get(this.holder)?.zoomLevel()??FOCUS_ZOOM_DEFAULT,hostTop:this.contentEl.scrollTop,
       readTop:prior?.readTop??this.reader?.body.scrollTop??0};
@@ -213,7 +237,10 @@ class GraphModal extends Modal {
   onOpen(){
     if(this.graphWindows===null)return;
     this.modalEl.addClass("mg-modal");
-    this.surface=new NodeGraphSurface(this.app,this.getIndex,this.root,this.contentEl,null,null,this.settings);void this.surface.draw();
+    this.surface=new NodeGraphSurface(this.app,this.getIndex,this.root,this.contentEl,null,null,this.settings);
+    const initial=this.initial;this.initial=null;
+    if(initial)this.surface.mode=initial.graph.mode;
+    void this.surface.draw(null,initial);
   }
   onClose(){this.graphWindows?.delete(this);this.graphWindows=null;const surface=this.surface;this.surface=null;surface?.dispose();}
 }
