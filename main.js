@@ -2116,7 +2116,7 @@ function createGraphCanvas(parent,readViewport,draw){
     return colors={
       proof:color("--mg-line-proof","#2D6A58"),bridge:color("--mg-line-bridge","#155042"),
       aux:color("--mg-line-aux","#657273"),normal:color("--text-normal","#29303a"),
-      dimProof:Number(color("--mg-dim-proof",".70")),dimAux:Number(color("--mg-dim-aux",".78")),
+      dim:Number(color("--mg-dim-line",".35")),unrelated:Number(color("--mg-unrelated-opacity",".46")),
       paper:color("--background-primary","#fff")
     };
   }
@@ -2186,25 +2186,35 @@ function visibleOverviewScene(positions,lines,nodeVisible,edgeVisible){
   return {nodes,edges};
 }
 const OVERVIEW_DASH={wiki:[2,5],aux:[4,4],solid:[]};
+// The two renderers share a visual vocabulary, not camera or layout state.
+// A hover updates only the old/new one-hop sets, never the whole graph.
+function graphNeighbors(frame,items){
+  let previous=new Set();
+  return near=>{
+    if(previous===near)return;
+    if(!!previous.size!==!!near.size)frame.classList.toggle("mg-graph-focused",!!near.size);
+    for(const id of previous)if(!near.has(id))items.get(id)?.classList.remove("mg-near");
+    for(const id of near)if(!previous.has(id))items.get(id)?.classList.add("mg-near");
+    previous=near;
+  };
+}
+function graphLineOpacity(colors,aux,active,dim){
+  if(active||colors.proof===colors.aux)return 1;
+  return dim?colors.dim:aux ? .78 : .90;
+}
 function overviewStyleBatches(edges,ink){
   const byStyle=new Map(),base=[],raised=[];
   for(const [ordinal,rec] of edges.entries()){
     const {e}=rec;
-    const active=ink.activeEdges.has(rec),dragEdge=ink.dragInk?.edges.has(rec),bundle=ink.bundleHot(rec);
-    // Interaction changes emphasis, never a relation's semantic ink.
-    const color=e.aux||e.kind==="wiki"?"aux":e.bridge?"bridge":active&&ink.hoverLocalInk?"normal":"proof";
-    let opacity=e.bridge ? .95 : e.aux ? .44 : .63;
-    let width=rec.width??(e.bridge?2.1:1.3);
-    if(ink.dragInk){opacity=dragEdge?1:.11;if(dragEdge)width=2.8;}
-    else if(bundle)opacity=1;
-    else if(active){opacity=1;width=e.bridge?2.7:2.2;}
-    else if(ink.selected)opacity=e.bridge ? .16 : .14;
-    else if(ink.soft){opacity=e.bridge ? .55 : e.aux ? .21 : .32;width*=.85;}
-    const dash=e.kind==="wiki"?"wiki":e.aux?"aux":"solid",top=!!(dragEdge||bundle||active);
-    const key=color+"|"+opacity+"|"+width+"|"+dash+"|"+top;
+    const top=ink.dragInk?ink.dragInk.edges.has(rec):ink.bundle?ink.bundle===e:ink.activeEdges.has(rec);
+    // Cross-paper bridges and ordinary links keep their meaning while inspecting a node.
+    const color=e.aux||e.kind==="wiki"?"aux":e.bridge?"bridge":"proof";
+    const width=top&&!ink.bundle?(ink.dragInk?2.8:e.bridge?2.7:2.2):(rec.width??(e.bridge?2.1:1.75));
+    const dash=e.kind==="wiki"?"wiki":e.aux?"aux":"solid";
+    const key=color+"|"+width+"|"+dash+"|"+top;
     let batch=byStyle.get(key);
     if(!batch){
-      batch={color,opacity,width,dash:OVERVIEW_DASH[dash],top,items:[],visible:[],first:-1};
+      batch={color,width,dash:OVERVIEW_DASH[dash],top,items:[],visible:[],first:-1};
       byStyle.set(key,batch);(top?raised:base).push(batch);
     }
     batch.items.push({rec,ordinal});
@@ -2213,12 +2223,7 @@ function overviewStyleBatches(edges,ink){
 }
 function paintOverview(ctx,colors,viewport,scene){
   ctx.save();
-  // Gate on the original scope, never a cropped or filtered subset of a large graph.
-  const paper=scene.inks.size<=8&&scene.nodes.length===scene.inks.size&&!scene.keyword&&!scene.dragInk;
-  if(paper!==!!scene.paper){
-    scene.paper=paper;
-    ctx.canvas?.parentElement?.classList.toggle("mg-small-paper",paper);
-  }
+  const dim=!!(scene.selected||scene.dragInk||scene.bundle);
   const ordered=scene.orderedBatches??(scene.orderedBatches=[]);
   ordered.length=0;
   for(const batch of scene.batches){
@@ -2237,15 +2242,9 @@ function paintOverview(ctx,colors,viewport,scene){
   for(const batch of ordered){
     ctx.beginPath();
     for(const {x1,y1,x2,y2} of batch.visible){ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
-    let opacity=batch.opacity;
-    if(paper){
-      opacity=batch.dash.length ? .84 : 1;
-      if(scene.selected)opacity=batch.dash.length?colors.dimAux:colors.dimProof;
-      if(batch.top||colors.proof===colors.aux)opacity=1;
-    }
-    ctx.globalAlpha=opacity;
+    ctx.globalAlpha=graphLineOpacity(colors,batch.dash.length,batch.top,dim);
     ctx.strokeStyle=ctx.fillStyle=colors[batch.color];
-    ctx.lineWidth=paper?Math.max(batch.width,1.75):batch.width;
+    ctx.lineWidth=batch.width;
     ctx.setLineDash(batch.dash);ctx.stroke();
     ctx.beginPath();
     for(const {e,x2,y2,nx,ny} of batch.visible)if(hasRelationArrow(e.kind))graphArrow(ctx,x2,y2,nx,ny);
@@ -2257,8 +2256,8 @@ function paintOverview(ctx,colors,viewport,scene){
     if(!visibleSegment(p.x,p.y,p.x,p.y,viewport,p.r+4))continue;
     const drag=scene.dragInk,mark=drag?.id===id,near=drag?.neighbors.has(id),hot=scene.selected===id;
     const active=mark||scene.pinned===id,match=scene.keyword?.matches.has(id);
-    const alpha=drag?mark||near?1:.36:scene.selected&&!scene.nearNodes.has(id)&&scene.pinned!==id ? .14 : 1;
-    ctx.globalAlpha=paper?Math.max(alpha,.77):alpha*(scene.keyword&&!match&&!active&&!hot ? .58 : 1);
+    const unrelated=drag?!mark&&!near:dim&&!scene.nearNodes.has(id)&&!active;
+    ctx.globalAlpha=unrelated?colors.unrelated:!dim&&scene.keyword&&!match&&!active ? .68 : 1;
     ctx.fillStyle=scene.inks.get(id);ctx.strokeStyle=active||match?colors.proof:hot?colors.normal:colors.paper;
     ctx.lineWidth=mark?3.8:scene.pinned===id?3.3:hot||match?3:2.5;
     ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.stroke();
@@ -2436,15 +2435,6 @@ function localGeometry(graph,available,settings){
   return {narrow,w,h,width,height,positions,captions,root};
 }
 const diagramPainters=new WeakMap();
-function selectDiagram(holder,id){
-  for(const node of holder.querySelectorAll("[data-node-id]")){
-    const active=node.getAttribute("data-node-id")===id;
-    node.classList.toggle("is-selected",active);
-    node.setAttribute("aria-pressed",String(active));
-  }
-  const painter=diagramPainters.get(holder);
-  if(painter){painter.selected=id;painter.invalidate();}
-}
 function disposeDiagram(holder){
   const painter=diagramPainters.get(holder);
   if(painter){painter.dispose();diagramPainters.delete(holder);}
@@ -2480,8 +2470,8 @@ function graphKeywordMembership(allMatches,baseVisible,neighbors,context,isFolde
   if(context)for(const id of matches)for(const other of neighbors(id))if(baseVisible(other))visible.add(other);
   return {matches,visible,hidden,folded};
 }
-function graphKeywordControl(parent,tr,settings,apply,compact=false){
-  const root=parent.createDiv({cls:"mg-keyword-tools"+(compact?" mg-keyword-compact":"")});
+function graphKeywordControl(parent,tr,settings,apply){
+  const root=parent.createDiv({cls:"mg-keyword-tools"});
   const details=root.createEl("details",{cls:"mg-keyword-details"});details.open=!!settings.value.trim();
   const summary=details.createEl("summary",{text:tr("keywordFilter")});
   const fields=details.createDiv({cls:"mg-keyword-fields"});
@@ -2552,12 +2542,12 @@ function organicLocalGeometry(graph,available,settings){
 }
 const FOCUS_ZOOM_STEPS=Object.freeze([75,90,100,125,150,175,200]);
 const FOCUS_ZOOM_DEFAULT=2;
-function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null) {
+function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null,adjacent) {
   const settings=index.settings,tr=graphTranslator(settings);
   const available=Math.round(container.clientWidth||container.getBoundingClientRect().width||600);
   const organic=layoutMode==="overview";
   const {narrow,w,h,width,height,positions,captions,root}=(organic?organicLocalGeometry:localGeometry)(graph,available,settings);
-  const holder=container.createDiv({cls:"mg-graph"+(narrow?" mg-graph-vertical":"")});
+  const holder=container.createDiv({cls:"mg-graph mg-graph-frame"+(narrow?" mg-graph-vertical":"")});
   holder.setAttribute("data-graph-layout",layoutMode);
   const stage=graphAttrs(holder.createDiv({cls:"mg-local-stage"}),{role:"group","aria-label":tr("diagramAria",{label:relationshipLabel("proof",settings)})});
   let zoom=Number.isInteger(camera?.zoom)&&FOCUS_ZOOM_STEPS[camera.zoom]?camera.zoom:FOCUS_ZOOM_DEFAULT;
@@ -2629,8 +2619,20 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     const length=Math.hypot(end[0]-previous[0],end[1]-previous[1])||1;
     return {a,b,kind,start,curves,end,nx:(end[0]-previous[0])/length,ny:(end[1]-previous[1])/length};
   });
-  const painter={selected,dispose:null,invalidate:null,curves};
-  const cards=new Map();
+  const painter={curves};
+  const cards=new Map(),syncNeighbors=graphNeighbors(holder,cards);
+  let inspected=null,hover=null,focused=null,filter=null;
+  function inspect(){
+    const id=[hover,focused,selected].find(key=>cards.has(key)&&!cards.get(key).hidden)??null;
+    if(inspected===id)return;
+    cards.get(inspected)?.classList.remove("mg-inspected");
+    inspected=id;
+    cards.get(id)?.classList.add("mg-inspected");
+    const near=new Set(id?[id]:[]);
+    if(id)for(const key of adjacent.get(id)||[])near.add(key);
+    syncNeighbors(near);
+    canvas.invalidate();
+  }
   const canvas=createGraphCanvas(stage,()=>{
     const scale=worldScale()||1;
     layer.style.transform="scale("+scale+")";
@@ -2642,10 +2644,10 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     ctx.save();
     for(const active of [false,true])for(const entry of painter.curves){
       const {a,b,kind,start,curves,end,nx,ny}=entry;
-      if((a===painter.selected||b===painter.selected)!==active)continue;
+      if((a===inspected||b===inspected)!==active)continue;
       ctx.strokeStyle=ctx.fillStyle=kind?colors.aux:colors.proof;
-      ctx.lineWidth=active?2.15:1.6;ctx.globalAlpha=kind&&!active ? .78 : 1;
-      ctx.setLineDash(kind?[5,4]:[]);ctx.beginPath();ctx.moveTo(...start);
+      ctx.lineWidth=active?2.2:1.75;ctx.globalAlpha=graphLineOpacity(colors,kind,active,inspected);
+      ctx.setLineDash(kind?OVERVIEW_DASH.aux:OVERVIEW_DASH.solid);ctx.beginPath();ctx.moveTo(...start);
       for(const values of curves)if(values.length===2)ctx.lineTo(...values);else ctx.bezierCurveTo(...values);
       ctx.stroke();
       if(hasRelationArrow(kind)){ctx.beginPath();graphArrow(ctx,end[0],end[1],nx,ny,8);ctx.fill();}
@@ -2659,7 +2661,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   for(const [id,p] of positions){
     const node=index.nodes.get(id),title=node?.title||id,missing=!node,active=id===selected;
     const type=nodeKind(node,settings),info=nodeKindInfo(type,settings);
-    const card=graphAttrs(layer.createDiv({cls:"mg-node mg-kind-"+type+(id===root?" mg-root":"")+(active?" is-selected":"")+(missing?" is-missing":"")}),
+    const card=graphAttrs(layer.createDiv({cls:"mg-node mg-graph-item mg-kind-"+type+(id===root?" mg-root":"")+(missing?" is-missing":"")}),
       {role:"button",tabindex:0,"data-node-id":id,"aria-label":title,"aria-pressed":active,title:title+" · "+info.label});
     cards.set(id,card);
     Object.assign(card.style,{left:p.x+"px",top:p.y+"px",width:w+"px",height:h+"px"});
@@ -2669,6 +2671,10 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     card.createSpan({cls:"mg-id",text:shortGraphText(missing?id+tr("missingSuffix"):id,Math.max(14,Math.floor((w-24)/6.4)))});
     let pointerType="";
     card.addEventListener("pointerdown",e=>{pointerType=e.pointerType;});
+    card.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch"&&!pan){hover=id;inspect();}});
+    card.addEventListener("pointerleave",()=>{if(hover===id){hover=null;inspect();}});
+    card.addEventListener("focus",()=>{focused=id;hover=null;inspect();});
+    card.addEventListener("blur",()=>{if(focused===id){focused=null;inspect();}});
     card.addEventListener("click",e=>onSelect(id,e));
     card.addEventListener("dblclick",e=>{
       if(pointerType==="touch"||e.button!==0)return;
@@ -2683,7 +2689,12 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   observer?.observe(holder);observer?.observe(stage);
   updatePanReady();
   holder.addEventListener("scroll",canvas.invalidate,{passive:true});
-  painter.invalidate=canvas.invalidate;
+  painter.select=id=>{
+    if(selected===id)return;
+    cards.get(selected)?.setAttribute("aria-pressed","false");
+    cards.get(id)?.setAttribute("aria-pressed","true");
+    selected=id;inspect();
+  };
   painter.zoomLevel=()=>zoom;
   painter.zoomTo=level=>{
     const next=Math.max(0,Math.min(FOCUS_ZOOM_STEPS.length-1,level));
@@ -2703,6 +2714,8 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     updatePanReady();canvas.invalidate();
   };
   painter.filter=result=>{
+    if(result===filter)return;
+    filter=result;
     painter.curves=result?curves.filter(e=>result.visible.has(e.a)&&result.visible.has(e.b)):curves;
     for(const [id,card] of cards){
       const shown=!result||result.visible.has(id);
@@ -2710,7 +2723,9 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
       if(result&&shown)card.setAttribute("data-graph-keyword-role",result.matches.has(id)?"match":"neighbor");
       else card.removeAttribute("data-graph-keyword-role");
     }
-    canvas.invalidate();
+    if(cards.get(hover)?.hidden)hover=null;
+    if(cards.get(focused)?.hidden)focused=null;
+    inspect();canvas.invalidate();
   };
   painter.dispose=()=>{
     finishPan();
@@ -2723,7 +2738,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     observer?.disconnect();holder.removeEventListener("scroll",canvas.invalidate);canvas.dispose();
   };
   diagramPainters.set(holder,painter);
-  selectDiagram(holder,selected);
+  inspect();canvas.invalidate();
   if(camera){holder.scrollLeft=camera.left;holder.scrollTop=camera.top;}
   else if(!narrow&&holder.clientWidth&&positions.has(root)){
     const p=positions.get(root);
@@ -3885,8 +3900,9 @@ class NodeGraphSurface {
     if(this.previous.length||this.onExit)
       button(controls,this.previous.length?tr("backFocus"):this.exitLabel||tr("backOverview"),()=>this.back());
     const g=local.graph;
-    nodeLegend(content,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
-    relationLegend(content,false,settings);
+    const filters=content.createDiv({cls:"mg-overview-filters"});
+    nodeLegend(filters,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
+    relationLegend(filters,false,settings);
     const relationNames=[...new Set(g.edges.map(e=>e[2]||"proof"))].map(kind=>relationshipLabel(kind,settings));
     content.createEl("p",{text:tr("localSummary",{nodes:g.depths.size,edges:g.edges.length,relations:relationNames.length?tr('relationsSummary',{names:relationNames.join(tr('sepList'))}):''})});
     if(this.mode==="related"&&g.edges.length===0)content.createEl("p",{text:tr("noAssociated")});
@@ -3896,8 +3912,7 @@ class NodeGraphSurface {
     const readerSpace=split.createDiv({cls:"mg-reader-side"});
     this.reader=new SourceReader(this.app,readerSpace,settings);
     const detail=readerSpace.createDiv({cls:"mg-detail"});
-    const readingButton=button(controls,tr("readText"),()=>this.reader.scrollTo());
-    readingButton.addClass("mg-scroll-to-reader");
+    const read=()=>this.reader.scrollTo();
     const show=(readTop=0)=>{
       const id=this.selected,reader=this.reader,n=local.nodes.get(id)||{id,title:id};
       const current=()=>alive()&&this.reader===reader&&this.selected===id;
@@ -3919,7 +3934,7 @@ class NodeGraphSurface {
         this.clickOrigin={id,selected:this.selected,readTop:this.reader.body.scrollTop};
       }else if(!event||event.detail===0)this.clickOrigin=null;
       this.selected=id; show();
-      if(this.holder)selectDiagram(this.holder,id);
+      diagramPainters.get(this.holder)?.select(id);
     };
     if(g.depths.size<=150 && g.edges.length<=400) {
       const key=JSON.stringify([this.root,this.mode,String(this.limit)]);
@@ -3935,8 +3950,6 @@ class NodeGraphSurface {
         result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
         this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
       };
-      const zoomTools=graphAttrs(graphCol.createDiv({cls:"mg-controls mg-focus-zoom"}),{role:"group","aria-label":tr("focusZoom")});
-      graphCol.insertBefore(zoomTools,canvas);
       const getPainter=()=>diagramPainters.get(this.holder);
       const adjustZoom=offset=>{
         const p=getPainter();
@@ -3944,9 +3957,12 @@ class NodeGraphSurface {
         p.zoomTo(offset?p.zoomLevel()+offset:FOCUS_ZOOM_DEFAULT);
         syncZoom();
       };
-      const zoomOut=graphAttrs(button(zoomTools,"−",()=>adjustZoom(-1)),{"aria-label":tr("focusZoomOut"),title:tr("focusZoomOut")});
-      const zoomReset=button(zoomTools,"100%",()=>adjustZoom(0));
-      const zoomIn=graphAttrs(button(zoomTools,"+",()=>adjustZoom(1)),{"aria-label":tr("focusZoomIn"),title:tr("focusZoomIn")});
+      const {bar,actions,search,out:zoomOut,plus:zoomIn,reset:zoomReset}=graphToolbar(content,tr,{
+        keyword:keywordSettings,onKeyword:setResult,readerLabel:tr("readText"),onRead:read,
+        onStep:adjustZoom,onReset:()=>adjustZoom(0)
+      });
+      content.insertBefore(bar,filters);
+      this.keywordControl=search;
       const syncZoom=()=>{
         const zoom=getPainter()?.zoomLevel()??FOCUS_ZOOM_DEFAULT,percent=FOCUS_ZOOM_STEPS[zoom];
         const label=tr("focusZoomReset",{percent});
@@ -3959,19 +3975,19 @@ class NodeGraphSurface {
         this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
         const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
         restoringCamera=null;
-        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior);
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent);
         if(result)getPainter()?.filter(result);
         syncZoom();
       };
-      layoutSelect(controls,tr,this.layoutMode,value=>{
+      layoutSelect(actions,tr,this.layoutMode,value=>{
         if(alive()&&value!==this.layoutMode&&(value==="overview"||value==="proof")){
           this.layoutMode=value;mountDiagram();
         }
         return this.layoutMode;
       },"mg-focus-layout");
-      this.keywordControl=graphKeywordControl(controls,tr,keywordSettings,setResult,true);
       mountDiagram();setResult();
     } else {
+      button(controls,tr("readText"),read).addClass("mg-scroll-to-reader");
       canvas.createEl("p",{text:tr("tooDense")});
       const ids=[...g.depths.keys()], list=canvas.createDiv(), nav=canvas.createDiv({cls:"mg-controls"});
       let page=0;
@@ -4888,6 +4904,23 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   if(!paper)throw Error(graphText(startSettings,"overviewConfig"));
   return showGraphOverview(app,el,ctx,{paper,scope:request[2]==="cross"?"cross":"paper"},getIndex,startSettings);
 }
+// Search, the reader shortcut and the zoom group belong to one toolbar.
+// Camera actions stay with their renderer: fit a world, or reset card zoom.
+function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,onStep,onReset,fit=false}){
+  const bar=parent.createDiv({cls:"mg-overview-toolbar"});
+  const search=graphKeywordControl(bar,tr,keyword,onKeyword);
+  const actions=bar.createDiv({cls:"mg-controls mg-view-actions"});
+  const focus=onFocus?button(actions,tr("focusNode"),onFocus):null;
+  if(focus){focus.addClass("mg-focus-current");focus.disabled=true;}
+  button(actions,readerLabel,onRead).addClass("mg-scroll-to-reader");
+  const zoom=graphAttrs(actions.createDiv({cls:"mg-view-zoom"}),{role:"group","aria-label":tr("focusZoom")});
+  const step=(sign,delta,key)=>graphAttrs(button(zoom,sign,()=>onStep(delta)),{"aria-label":tr(key),title:tr(key)});
+  const out=step("−",-1,"focusZoomOut"),plus=step("＋",1,"focusZoomIn");
+  const reset=button(zoom,fit?tr("fitView"):"100%",onReset);
+  if(fit)reset.setAttribute("title",tr("fitViewHelp"));
+  else reset.addClass("mg-zoom-percent");
+  return {bar,search,actions,focus,out,plus,reset};
+}
 function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
   const chapters=filters.createEl("details",{cls:"mg-book-chapters"});
   chapters.createEl("summary",{text:tr("bookChapters")});
@@ -5196,7 +5229,6 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   }
   const surface=el.createDiv({cls:"mg-overview-surface"});
   const pane=surface.createDiv({cls:book?"mg-overview mg-book-overview":grouped?"mg-overview mg-bases-overview":cross?"mg-overview mg-cross-paper-overview":"mg-overview"});
-  const controls=pane.createDiv({cls:"mg-overview-toolbar"});
   const focusTools=surface.createDiv({cls:"mg-controls mg-fullscreen-focus-controls"});
   focusTools.hidden=true;
   const focusPane=surface.createDiv({cls:"mg-focus-pane"});
@@ -5206,7 +5238,8 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const resolve=(id,current)=>resolveGraphSource(getIndex,id,current);
   const kindsById=new Map(nodes.map(n=>[n.id,n.kind])),hiddenKinds=new Set();
   const {shell,graph:graphCol,split}=readerSplit(pane);
-  const display=graphCol.createDiv({cls:"mg-overview-display"});
+  const display=graphCol.createDiv({cls:"mg-overview-display mg-graph-frame"});
+  const syncNeighbors=graphNeighbors(display,vertices);
   // Keep the full, selectable title outside the moving scene.
   const fullTitle=graphCol.createEl("p",{cls:"mg-overview-full-title"});
   fullTitle.hidden=true;
@@ -5239,11 +5272,11 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   if(layoutCenter)pic.setAttribute("data-centered-node",layoutCenter);
   const layer=pic.createDiv({cls:"mg-graph-layer"});
   let x=0,y=0,z=1,minZoom=.4,drag=null,pinch=null,dragInk=null,showAux=true,selected=null,pinned=null,allLabels=false,sizeObserver=null;
-  let activeEdges=new Set(),nearNodes=new Set(),hoverLocalInk=false,bundleHover=null,bundleFocus=null;
+  let activeEdges=new Set(),nearNodes=new Set(),bundleHover=null,bundleFocus=null;
   const inks=new Map(),paintScene={nodes:[],batches:[],inks,selected:null,pinned:null,dragInk:null,nearNodes};
   let visibleScene={nodes:[],edges:[]},paintInk=null;
   const samePaintInk=()=>paintInk&&paintInk.scene===visibleScene&&paintInk.selected===selected&&
-    paintInk.pinned===pinned&&paintInk.drag===dragInk&&paintInk.hover===hoverLocalInk&&paintInk.layout===layoutMode&&
+    paintInk.pinned===pinned&&paintInk.drag===dragInk&&paintInk.layout===layoutMode&&
     paintInk.bundleHover===bundleHover&&paintInk.bundleFocus===bundleFocus&&paintInk.selectedBundle===selectedBundle;
   function updatePaintStyle(){
     if(!released&&!samePaintInk())canvas.invalidate();
@@ -5251,10 +5284,14 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   function syncPaintStyle(){
     if(samePaintInk())return;
     // Hover can change several times in one frame. Style only the state Canvas will actually draw.
-    paintInk={scene:visibleScene,selected,pinned,drag:dragInk,hover:hoverLocalInk,layout:layoutMode,bundleHover,bundleFocus,selectedBundle};
-    paintScene.selected=selected;paintScene.pinned=pinned;paintScene.dragInk=dragInk;paintScene.nearNodes=nearNodes;
+    paintInk={scene:visibleScene,selected,pinned,drag:dragInk,layout:layoutMode,bundleHover,bundleFocus,selectedBundle};
+    const target=bundleHover?.e||bundleFocus?.e||(!selected||selected===pinned?selectedBundle:null);
+    const bundle=target&&bundleTargets.has(target)&&edgeVisible(target)?target:null;
+    paintScene.selected=selected;paintScene.pinned=pinned;paintScene.dragInk=dragInk;paintScene.bundle=bundle;
+    paintScene.nearNodes=bundle?new Set([bundle.source,bundle.target]):nearNodes;
+    if(grouped)syncNeighbors(paintScene.nearNodes);
     paintScene.batches=overviewStyleBatches(visibleScene.edges,{
-      selected,activeEdges,hoverLocalInk,dragInk,soft:layoutMode==="overview",bundleHot:rec=>rec===bundleHover||rec===bundleFocus||rec.e===selectedBundle
+      activeEdges,dragInk,bundle
     });
   }
   const canvas=createGraphCanvas(pic,()=>{
@@ -5449,6 +5486,8 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     keyword=graphKeywordMembership(allKeywordMatches,baseNodeVisible,keywordNeighbors,keywordSettings.context,foldedNode);
     paintScene.keyword=keyword;keywordControl?.setResult(keyword);
     visibleScene=visibleOverviewScene(positions,lines,nodeVisible,edgeVisible);
+    // Small scenes can show all non-overlapping labels. This never switches the skin.
+    display.classList.toggle("mg-label-room",completeSmallGraph());
     paintScene.nodes=visibleScene.nodes;visibleNodes=visibleScene.nodes.length;visibleEdges=visibleScene.edges.length;
     if(grouped)for(const [e,target] of bundleTargets)target.hidden=!edgeVisible(e);
     for(const [id,g] of vertices){
@@ -5465,15 +5504,9 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     // Every caller resolves its selected/hover state with highlight before a frame can run.
     scheduleLabels();
   }
-  function highlight(id,pointerHover=false){
+  function highlight(id){
     if(id&&!nodeVisible(id))id=null;
-    const nextHover=!!(cross&&id&&pointerHover);
-    if(hoverLocalInk!==nextHover){
-      hoverLocalInk=nextHover;
-      display.classList.toggle("mg-overview-hovering",hoverLocalInk);
-    }
     if(selected!==id){
-      if(!!selected!==!!id)display.classList.toggle("mg-overview-focused",!!id);
       if(selected)vertices.get(selected)?.classList.remove("mg-inspected");
       if(id)vertices.get(id)?.classList.add("mg-inspected");
     }
@@ -5488,8 +5521,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
         hot.add(record);near.add(e.source);near.add(e.target);if(!e.aux&&e.source===id)prerequisites++;
       }
       activeEdges=hot;
-      for(const node of nearNodes)if(!near.has(node))vertices.get(node)?.classList.remove("mg-near");
-      for(const node of near)if(!nearNodes.has(node))vertices.get(node)?.classList.add("mg-near");
+      if(!grouped)syncNeighbors(near);
       nearNodes=near;
     }
     updatePaintStyle();
@@ -5508,7 +5540,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
         const list=bridgeDetail.createEl("ul");
         for(const {e} of visibleLinks){
           const [fromId,toId]=relationDrawEndpoints(e.source,e.target,e.aux);
-          const from=hood?byId.get(fromId):nodes.find(n=>n.id===fromId),to=hood?byId.get(toId):nodes.find(n=>n.id===toId);
+          const from=byId.get(fromId),to=byId.get(toId);
           const connector=hasRelationArrow(e.kind)?"→":"—";
           const label=e.kind==="wiki"?tr("neighborhoodWiki"):relationshipLabel(e.kind||"proof",settings);
           list.createEl("li",{text:hood?`${from?.label} ${connector} ${to?.label} · ${label}`:
@@ -5622,7 +5654,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     }
     refreshFeatured();syncReadableLabels();
     for(const [id,g] of vertices){
-      g.classList.toggle("mg-hub",featured.has(id));g.classList.toggle("mg-featured",featured.has(id));
+      g.classList.toggle("mg-featured",featured.has(id));
     }
     renderPositions();updatePaintStyle();clearLabels();layoutLabels();return layoutMode;
   }
@@ -5642,7 +5674,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     for(const [id,p] of positions){
       const g=vertices.get(id),r=bookNodeRadius(score(id),max);
       p.r=r;initial.get(id).r=r;
-      g.classList.toggle("mg-hub",featured.has(id));g.classList.toggle("mg-featured",featured.has(id));
+      g.classList.toggle("mg-featured",featured.has(id));
       g.setAttribute("data-book-score",String(score(id)));
       g.style.setProperty("--mg-hit-radius",Math.max(r+4,17)+"px");
       labelEls.get(id).style.setProperty("--mg-base-label-size",(11+(r-8)*.24)+"px");
@@ -5706,18 +5738,14 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     focused=new NodeGraphSurface(app,getIndex,id,focusPane,exit,tr(book?"backOverview":note?"backNote":cross?"backCross":"backPaper"),settings,layoutMode);
     void focused.draw();
   };
-  keywordControl=graphKeywordControl(controls,tr,keywordSettings,applyKeyword,true);
-  const actions=controls.createDiv({cls:"mg-controls mg-view-actions"});
-  if(!grouped){
-    focusButton=button(actions,tr("focusNode"),()=>focusNode(pinned));
-    focusButton.addClass("mg-focus-current");
-    focusButton.disabled=true;
-  }
-  button(actions,request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),()=>reader.scrollTo()).addClass("mg-scroll-to-reader");
-  const zoomTools=graphAttrs(actions.createDiv({cls:"mg-view-zoom"}),{role:"group","aria-label":tr("focusZoom")});
-  for(const [sign,factor,key] of [["−",1/1.22,"focusZoomOut"],["＋",1.22,"focusZoomIn"]])
-    graphAttrs(button(zoomTools,sign,()=>zoom(factor)),{"aria-label":tr(key),title:tr(key)});
-  button(zoomTools,tr("fitView"),fitGraph).setAttribute("title",tr("fitViewHelp"));
+  const {bar:controls,actions,search,focus}=graphToolbar(pane,tr,{
+    keyword:keywordSettings,onKeyword:applyKeyword,
+    readerLabel:request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),
+    onRead:()=>reader.scrollTo(),onFocus:grouped?null:()=>focusNode(pinned),
+    onStep:delta=>zoom(delta>0?1.22:1/1.22),onReset:fitGraph,fit:true
+  });
+  pane.insertBefore(controls,shell);
+  keywordControl=search;focusButton=focus;
   const fullSlot=actions.createDiv({cls:"mg-view-fullscreen"});
   const {panel:options,dismiss}=overviewOptions(controls,actions,tr);
   const fullscreen=createGraphFullscreen(surface,tr,()=>{transform();scheduleLabels();},dismiss);
@@ -5833,7 +5861,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   for(const records of incident.values())records.sort((a,b)=>Number(a.e.aux)-Number(b.e.aux));
   for(const n of nodes){
     const title=overviewFullTitle(n);
-    const g=graphAttrs(layer.createDiv({cls:"mg-overview-node mg-kind-"+n.kind+(featured.has(n.id)?" mg-hub mg-featured":"")}),
+    const g=graphAttrs(layer.createDiv({cls:"mg-overview-node mg-graph-item mg-kind-"+n.kind+(featured.has(n.id)?" mg-featured":"")}),
       {tabindex:book?-1:0,role:"button","aria-label":title,"aria-pressed":false,"data-node-id":n.code,"data-stable-id":n.id});
     if(book){g.setAttribute("data-book-group",n.bookGroup);g.setAttribute("data-book-score",String(score(n.id)));}
     const r=positions.get(n.id).r,info=nodeKindInfo(n.kind,settings);
@@ -5848,7 +5876,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     Object.assign(label.style,{left:"0px",top:(r+16)+"px"});
     label.style.setProperty("--mg-base-label-size",(11+(r-8)*.24)+"px");
     vertices.set(n.id,g);
-    g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id,true);});
+    g.addEventListener("pointerenter",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(n.id);});
     g.addEventListener("pointerleave",ev=>{if(ev.pointerType!=="touch"&&!drag&&!pinch)highlight(pinned);});
     g.addEventListener("focus",()=>{labelFocus=n.id;if(book){setBookTab(n.id);centerBookFocus(n.id,false);}if(!dragInk)highlight(n.id);else syncReadableLabels();});
     g.addEventListener("blur",()=>{if(labelFocus===n.id)labelFocus=null;if(!drag&&!pinch)highlight(pinned);else syncReadableLabels();});

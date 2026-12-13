@@ -120,6 +120,8 @@ With no selection, **Create node or adjust range** opens the same picker. Use a 
 - **A book or collection:** **Whole-group graph…** lets you choose a folder containing this note or a tag on it. Compare **Proof uses** at depth 1 to see which result other proofs use most. Each distinct dependent counts once, not once per mention.
 - **Sections:** Use **Chapter links** in a paper or whole-group graph. A paper groups by H1–H2 headings. A whole group starts with `paper_id` and can switch to **Sections (H1–H2)**. All dinner tasks share a section, so there are no cross-section arrows. Choose **Back to blocks** to see individual tasks again.
 
+The graph views share the same canvas styling and toolbar. Hover over a node to highlight its direct connections. In dense graphs, fewer labels are shown to make room; this does not hide nodes.
+
 **Working with long notes?** Note and paper overviews each support up to 150 nodes. For a larger collection, use **Whole-group graph…** or focus on one result. A single Whole-group view accepts up to 1,800 nodes, 12,000 in-scope relationship records (before merging reciprocal references), and 128 groups. These limits apply to the view, not the vault index.
 
 <details>

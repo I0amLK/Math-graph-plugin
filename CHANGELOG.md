@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3
+
+- Use one graph appearance and toolbar across note, paper, cross-paper, whole-group, chapter, neighborhood, focused-node, and Bases views.
+- Highlight the hovered node and its direct connections while keeping relation colors and node types distinct. Large graphs still show all in-scope nodes; label visibility adapts to available space.
+- Keep existing graph layouts, zoom, filtering, folding, and the note format unchanged.
+
 ## 0.8.2
 
 - Reduce repeated label styling while zooming large relationship graphs. Selected, hovered, keyboard-focused and dragged labels keep their existing behavior.
