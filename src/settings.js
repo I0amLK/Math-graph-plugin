@@ -45,7 +45,7 @@ function normalizeGraphSettings(raw){
   const defaults=Array.isArray(raw?.mathRelationLabels)?raw.mathRelationLabels:raw?.preset==="math"?Object.keys(MATH_RELATION_LABELS):[];
   const mathRelationLabels=Object.keys(MATH_RELATION_LABELS).filter(key=>defaults.includes(key)&&!Object.hasOwn(relationshipLabels,key));
   const nodeTemplates=graphTemplateRecords(raw?.nodeTemplates);
-  return {...(nodeTemplates.length?{nodeTemplates}:{}),language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels,insertRelationshipWiki:raw?.insertRelationshipWiki!==false,readingFrames:raw?.readingFrames!==false};
+  return {...(nodeTemplates.length?{nodeTemplates}:{}),language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels,insertRelationshipWiki:raw?.insertRelationshipWiki!==false,readingFrames:raw?.readingFrames!==false,readingDependencyButton:raw?.readingDependencyButton===true};
 }
 function applyMathPreset(settings){
   return normalizeGraphSettings({...settings,mathRelationLabels:Object.keys(MATH_RELATION_LABELS)});

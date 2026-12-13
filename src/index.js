@@ -689,7 +689,22 @@ function createGraphEditorWitnesses(){
     }
     return found;
   }
-  return {editor,attach,commit,confirm,dispose,stats,stable,has(path){for(const s of active)if(s.path===path)return true;return false;},get size(){return active.size;}};
+  // For explicit navigation only. A structural edit can detach a witness
+  // before the underlying file is saved. In that case compare against one
+  // fresh read rather than treating the visible and committed IDs as proof.
+  function sourceConfirmed(path,entry,source=null){
+    let seen=false;
+    for(const s of active)if(s.path===path){
+      if(!entry||s.base!==entry||s.changes||source!==null&&source!==s.source)return false;
+      seen=true;
+    }
+    return seen||source===null;
+  }
+  function matchesSaved(path,text){
+    for(const s of active)if(s.path===path&&!equalsDoc(s.getDocument?.(),text))return false;
+    return true;
+  }
+  return {editor,attach,commit,confirm,dispose,stats,stable,sourceConfirmed,matchesSaved,has(path){for(const s of active)if(s.path===path)return true;return false;},get size(){return active.size;}};
 }
 
 function installGraphRefresh(plugin,{createGraphCore,scan,proofAffectedPaths,graphText,graphFileContext,editorAPI,invalidateReaders}){

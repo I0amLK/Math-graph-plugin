@@ -20,8 +20,13 @@ function installGraphWindows(plugin) {
   const registry={
     trackPicker(picker){if(live)pickers.add(picker);},
     releasePicker(picker){pickers.delete(picker);},
-    node(id){
-      if(live)open(new GraphModal(plugin.app,valid=>plugin.getLatestIndex(valid),id,plugin.settings));
+    node(id,mode="all"){
+      if(!live)return;
+      const modal=new GraphModal(plugin.app,valid=>plugin.getLatestIndex(valid),id,plugin.settings);
+      // Project the already verified entry synchronously. A second async
+      // lookup could resolve this ID in a different note after a move.
+      if(mode==="before")modal.initial=focusProjection(plugin.snapshot,id,"before",1);
+      open(modal);
     },
     quick(scope){
       if(!live||plugin.quickGraph?.opened)return;

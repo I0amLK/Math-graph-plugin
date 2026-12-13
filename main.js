@@ -89,6 +89,10 @@ const GRAPH_MESSAGES=Object.freeze({
   outgoingLabel:["出边 · 被谁使用","Outgoing · used by"],
   otherLabel:["普通关联","Other links"],
   focusNode:["以它为中心","Focus this node"],
+  graphScope:["显示范围","Graph scope"],
+  graphFull:["全图","Full graph"],
+  graphDependencies:["只看依赖","Dependencies only"],
+  graphDependenciesHelp:["选择节点，逐层查看当前图内的证明前提。","Select a node to follow its proof dependencies within this graph."],
   tooDense:["子图超出绘图预算，改用分页节点列表。可选节点后继续追溯，也可切换到更浅层。","This subgraph is too dense to draw. Select a node from the list, or choose a shallower depth."],
   previousPage:["上一页","Previous page"],
   nextPage:["下一页","Next page"],
@@ -205,8 +209,11 @@ const GRAPH_MESSAGES=Object.freeze({
   mathHeadingHelp:["仅在未填 kind 时，根据标题识别定理、引理等。与数学预设独立。","Recognize headings such as Theorem and Lemma only when kind is missing. Independent of the Math preset."],
   graphSettingsSaveFail:["无法保存图谱设置：","Could not save graph settings: "],
   nodeTypes:["节点类型","Node types"],
-  kindHelp:["为 kind 设置名称和颜色；不修改笔记。","Set names and colors for kind without editing notes."],
+  kindHelp:["设置类型名称和颜色。关系图与阅读模式的框共用类型色，编辑框保持灰色。","Set type names and colors. Graph nodes and Reading view frames share type colors. Editor frames stay gray."],
   manageKinds:["管理类型","Manage types"],
+  readingDependencyButton:["阅读模式显示依赖按钮","Show dependency button in Reading view"],
+  readingDependencyButtonHelp:["仅在阅读模式能定位范围框时，悬停在框内才会显示。关闭范围框或页边空间不足时，仍可使用关系图菜单。","Hover over a mapped range in Reading view to see the button. If frames are off or the margin is too narrow, use the Graph menu."],
+  readingDependencyOpen:["查看此处依赖","View prerequisites"],
   readingFrames:["阅读模式显示范围框","Show range frames in Reading view"],
   readingFramesHelp:["仅影响阅读模式，不改变编辑框或正文。重新开启后，切换到阅读模式即可查看。","This does not change editor frames or your notes. Switch to Reading view again to see re-enabled frames."],
   framesUnavailable:["范围框未能启动，关系图仍可使用。","Range frames could not start. Graphs are still available."],
@@ -322,6 +329,9 @@ const GRAPH_MESSAGES=Object.freeze({
   graphLauncherMissingFile:["这篇笔记已移动或关闭，请从当前文件重新打开关系图。","This note has moved or is no longer available. Open its graph again from the file."],
   graphLauncherNode:["节点关系图 · {title}","Node graph · {title}"],
   graphLauncherCursor:["查看光标处节点…","Inspect node at cursor…"],
+  graphLauncherDependencies:["本笔记的节点依赖…","Node dependencies in this note…"],
+  dependencySaveFirst:["笔记尚未同步，请保存后再查看依赖。","Save the note before viewing its dependencies."],
+  chooseDependencyNode:["选择本笔记中的节点，查看它的前置依赖","Choose a node from this note to see its prerequisites"],
   graphLauncherNoNode:["此处没有可确认的唯一节点。请将光标放在节点框内再试。","No unique node at the cursor. Put the cursor inside a node frame and try again."],
   graphEntryChanged:["当前笔记或选择已变化，请重新打开。","The note or selection changed. Please reopen the graph."],
   graphPreviewEmpty:["当前笔记没有有效节点。请先选中完整陈述并创建节点。","No valid nodes in this note. Select a complete statement and create a node first."],
@@ -468,7 +478,7 @@ function normalizeGraphSettings(raw){
   const defaults=Array.isArray(raw?.mathRelationLabels)?raw.mathRelationLabels:raw?.preset==="math"?Object.keys(MATH_RELATION_LABELS):[];
   const mathRelationLabels=Object.keys(MATH_RELATION_LABELS).filter(key=>defaults.includes(key)&&!Object.hasOwn(relationshipLabels,key));
   const nodeTemplates=graphTemplateRecords(raw?.nodeTemplates);
-  return {...(nodeTemplates.length?{nodeTemplates}:{}),language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels,insertRelationshipWiki:raw?.insertRelationshipWiki!==false,readingFrames:raw?.readingFrames!==false};
+  return {...(nodeTemplates.length?{nodeTemplates}:{}),language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels,insertRelationshipWiki:raw?.insertRelationshipWiki!==false,readingFrames:raw?.readingFrames!==false,readingDependencyButton:raw?.readingDependencyButton===true};
 }
 function applyMathPreset(settings){
   return normalizeGraphSettings({...settings,mathRelationLabels:Object.keys(MATH_RELATION_LABELS)});
@@ -1309,7 +1319,22 @@ function createGraphEditorWitnesses(){
     }
     return found;
   }
-  return {editor,attach,commit,confirm,dispose,stats,stable,has(path){for(const s of active)if(s.path===path)return true;return false;},get size(){return active.size;}};
+  // For explicit navigation only. A structural edit can detach a witness
+  // before the underlying file is saved. In that case compare against one
+  // fresh read rather than treating the visible and committed IDs as proof.
+  function sourceConfirmed(path,entry,source=null){
+    let seen=false;
+    for(const s of active)if(s.path===path){
+      if(!entry||s.base!==entry||s.changes||source!==null&&source!==s.source)return false;
+      seen=true;
+    }
+    return seen||source===null;
+  }
+  function matchesSaved(path,text){
+    for(const s of active)if(s.path===path&&!equalsDoc(s.getDocument?.(),text))return false;
+    return true;
+  }
+  return {editor,attach,commit,confirm,dispose,stats,stable,sourceConfirmed,matchesSaved,has(path){for(const s of active)if(s.path===path)return true;return false;},get size(){return active.size;}};
 }
 
 function installGraphRefresh(plugin,{createGraphCore,scan,proofAffectedPaths,graphText,graphFileContext,editorAPI,invalidateReaders}){
@@ -2161,6 +2186,52 @@ function graphArrow(ctx,x,y,nx,ny,size=7){
   ctx.lineTo(x-nx*size+ny*size*.48,y-ny*size-nx*size*.48);
   ctx.closePath();
 }
+// Capture retargets pointerup to the stage, even over a card. Hit-test both
+// ends against existing, visible Canvas geometry only on an otherwise valid tap.
+function graphBlankTap(ev,press,stage,layer,canvas,scale,edges){
+  if(!press||ev.button!==0||ev.target!==stage||ev.isPrimary===false||
+    Math.hypot(ev.clientX-press.x,ev.clientY-press.y)>=(ev.pointerType==="touch"?7:4))return false;
+  const doc=stage.ownerDocument;
+  if(doc.elementFromPoint&&doc.elementFromPoint(ev.clientX,ev.clientY)!==stage)return false;
+  if(!edges.length)return true;
+  const ctx=canvas.getContext?.("2d");
+  if(!ctx||!scale)return true;
+  const {left,top}=layer.getBoundingClientRect();
+  const x=(ev.clientX-left)/scale,y=(ev.clientY-top)/scale;
+  const sx=(press.x-left)/scale,sy=(press.y-top)/scale;
+  const area={left:Math.min(x,sx),right:Math.max(x,sx),top:Math.min(y,sy),bottom:Math.max(y,sy)};
+  const pad=Math.max(8,1.5/scale);
+  let lines,tips;
+  for(const e of edges){
+    // Endpoints can bound a straight line and its arrow, but not a Bézier.
+    if(!e.start&&!visibleSegment(e.x1,e.y1,e.x2,e.y2,area,pad))continue;
+    lines??=new doc.defaultView.Path2D();
+    tips??=new doc.defaultView.Path2D();
+    if(e.start){
+      lines.moveTo(...e.start);
+      for(const c of e.curves)if(c.length===2)lines.lineTo(...c);else lines.bezierCurveTo(...c);
+      if(hasRelationArrow(e.kind))graphArrow(tips,...e.end,e.nx,e.ny,8);
+    }else{
+      lines.moveTo(e.x1,e.y1);lines.lineTo(e.x2,e.y2);
+      if(hasRelationArrow(e.e.kind))graphArrow(tips,e.x2,e.y2,e.nx,e.ny);
+    }
+  }
+  if(!lines)return true;
+  ctx.save();
+  try{
+    ctx.resetTransform();ctx.lineWidth=Math.max(2.8,3/scale);ctx.setLineDash([]);
+    const hit=(px,py)=>ctx.isPointInStroke(lines,px,py)||ctx.isPointInPath(tips,px,py);
+    return !hit(x,y)&&(x===sx&&y===sy||!hit(sx,sy));
+  }finally{ctx.restore();}
+}
+function graphSelectionEscape(ev,stage){
+  const doc=stage.ownerDocument;
+  if(ev.key!=="Escape"||ev.defaultPrevented||ev.repeat||graphCompositionKey(ev)||
+     ev.ctrlKey||ev.altKey||ev.metaKey||ev.shiftKey||doc.fullscreenElement||
+     fullscreenGraphOwners.has(doc)||stage.closest?.(".modal, [role=dialog]"))return false;
+  if(!stage.contains(ev.target)&&!ev.target?.closest?.(".mg-dependency-scope"))return false;
+  ev.preventDefault();ev.stopPropagation();return true;
+}
 function visibleSegment(x1,y1,x2,y2,v,pad=10){
   const left=v.left-pad,right=v.right+pad,top=v.top-pad,bottom=v.bottom+pad;
   if(Math.max(x1,x2)<left||Math.min(x1,x2)>right||Math.max(y1,y2)<top||Math.min(y1,y2)>bottom)return false;
@@ -2542,7 +2613,7 @@ function organicLocalGeometry(graph,available,settings){
 }
 const FOCUS_ZOOM_STEPS=Object.freeze([75,90,100,125,150,175,200]);
 const FOCUS_ZOOM_DEFAULT=2;
-function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null,adjacent) {
+function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null,adjacent,neighbors=id=>adjacent.get(id)) {
   const settings=index.settings,tr=graphTranslator(settings);
   const available=Math.round(container.clientWidth||container.getBoundingClientRect().width||600);
   const organic=layoutMode==="overview";
@@ -2565,15 +2636,19 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   const updatePanReady=()=>holder.classList.toggle("mg-graph-pan-ready",canPan());
   const finishPan=(event)=>{
     if(!pan||(event&&event.pointerId!==pan.id))return;
-    const {id}=pan;
+    const old=pan,{id}=old;
     pan=null;
     holder.classList.remove("mg-graph-pan-active");
     if(stage.hasPointerCapture?.(id))stage.releasePointerCapture(id);
+    if(event?.type==="pointerup"&&!old.moved&&selected!=null&&
+       graphBlankTap(event,old,stage,layer,canvas.canvas,worldScale(),painter.curves))onSelect(null);
   };
   const startPan=(event)=>{
-    if(pan||event.pointerType!=="mouse"||event.button!==0||event.isPrimary===false||
-       event.target?.closest?.(".mg-node")||!canPan())return;
-    pan={id:event.pointerId,x:event.clientX,y:event.clientY,left:holder.scrollLeft,top:holder.scrollTop,moved:false};
+    if(pan){pan.moved=true;return;}
+    if(event.button!==0||event.isPrimary===false||event.target!==stage)return;
+    const scroll=event.pointerType==="mouse"&&canPan();
+    if(!scroll&&selected==null)return;
+    pan={id:event.pointerId,scroll,x:event.clientX,y:event.clientY,left:holder.scrollLeft,top:holder.scrollTop,moved:false};
     try{stage.setPointerCapture?.(event.pointerId);}catch{}
   };
   const movePan=(event)=>{
@@ -2581,14 +2656,21 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     if(!(event.buttons&1)){finishPan(event);return;}
     const dx=event.clientX-pan.x,dy=event.clientY-pan.y;
     if(!pan.moved){
-      if(Math.hypot(dx,dy)<4)return;
+      if(Math.hypot(dx,dy)<(event.pointerType==="touch"?7:4))return;
       pan.moved=true;
+      if(!pan.scroll)return;
       holder.classList.add("mg-graph-pan-active");
     }
+    if(!pan.scroll)return;
     if(event.cancelable)event.preventDefault();
     holder.scrollLeft=pan.left-dx;
     holder.scrollTop=pan.top-dy;
   };
+  const stopTap=()=>finishPan();
+  const escape=ev=>{if(!pan&&selected!=null&&graphSelectionEscape(ev,stage))onSelect(null);};
+  const keys=stage.closest?.(".mg-focus-pane, .mg-modal")||stage;
+  keys.addEventListener("keydown",escape);
+  stage.addEventListener("wheel",stopTap,{passive:true});
   stage.addEventListener("pointerdown",startPan);
   stage.addEventListener("pointermove",movePan);
   stage.addEventListener("pointerup",finishPan);
@@ -2621,15 +2703,15 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   });
   const painter={curves};
   const cards=new Map(),syncNeighbors=graphNeighbors(holder,cards);
-  let inspected=null,hover=null,focused=null,filter=null;
-  function inspect(){
+  let inspected=null,hover=null,focused=null,filter=null,scope=null;
+  function inspect(refresh=false){
     const id=[hover,focused,selected].find(key=>cards.has(key)&&!cards.get(key).hidden)??null;
-    if(inspected===id)return;
+    if(!refresh&&inspected===id)return;
     cards.get(inspected)?.classList.remove("mg-inspected");
     inspected=id;
     cards.get(id)?.classList.add("mg-inspected");
     const near=new Set(id?[id]:[]);
-    if(id)for(const key of adjacent.get(id)||[])near.add(key);
+    if(id)for(const key of neighbors(id)||[])if(!cards.get(key)?.hidden)near.add(key);
     syncNeighbors(near);
     canvas.invalidate();
   }
@@ -2691,6 +2773,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   holder.addEventListener("scroll",canvas.invalidate,{passive:true});
   painter.select=id=>{
     if(selected===id)return;
+    if(id==null)hover=focused=null;
     cards.get(selected)?.setAttribute("aria-pressed","false");
     cards.get(id)?.setAttribute("aria-pressed","true");
     selected=id;inspect();
@@ -2713,22 +2796,25 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     }
     updatePanReady();canvas.invalidate();
   };
-  painter.filter=result=>{
-    if(result===filter)return;
-    filter=result;
-    painter.curves=result?curves.filter(e=>result.visible.has(e.a)&&result.visible.has(e.b)):curves;
+  painter.filter=(result,ids=null)=>{
+    if(result===filter&&scope===ids)return;
+    filter=result;scope=ids;
+    const visible=id=>(!scope||scope.has(id))&&(!result||result.visible.has(id));
+    painter.curves=result||scope?curves.filter(e=>(!scope||!e.kind)&&visible(e.a)&&visible(e.b)):curves;
     for(const [id,card] of cards){
-      const shown=!result||result.visible.has(id);
+      const shown=visible(id);
       if(card.hidden===shown)card.hidden=!shown;
       if(result&&shown)card.setAttribute("data-graph-keyword-role",result.matches.has(id)?"match":"neighbor");
       else card.removeAttribute("data-graph-keyword-role");
     }
     if(cards.get(hover)?.hidden)hover=null;
     if(cards.get(focused)?.hidden)focused=null;
-    inspect();canvas.invalidate();
+    inspect(true);
   };
   painter.dispose=()=>{
     finishPan();
+    keys.removeEventListener("keydown",escape);
+    stage.removeEventListener("wheel",stopTap);
     stage.removeEventListener("pointerdown",startPan);
     stage.removeEventListener("pointermove",movePan);
     stage.removeEventListener("pointerup",finishPan);
@@ -3865,7 +3951,7 @@ class NodeGraphSurface {
     if(this.diagramCameras.size>48)this.diagramCameras.delete(this.diagramCameras.keys().next().value);
   }
   isCurrent(rev){return !this.closed&&this.revision===rev;}
-  async draw(restore=null) {
+  async draw(restore=null,initial=null) {
     if(this.closed)return;
     const rev=++this.revision,alive=()=>this.isCurrent(rev),root=this.root,mode=this.mode,limit=this.limit;
     this.clickOrigin=null;this.keywordControl?.dispose();this.keywordControl=null;this.rememberDiagram();
@@ -3875,9 +3961,9 @@ class NodeGraphSurface {
     content.createEl("p",{text:graphText(this.settings,"readerLoading"),cls:"mg-overview-status"});
     if(this.onExit||this.previous.length)button(content,this.previous.length?graphText(this.settings,"backFocus"):this.exitLabel||graphText(this.settings,"backOverview"),()=>this.back());
     try{
-      const index=await this.getIndex(alive);
+      const index=initial?null:await this.getIndex(alive);
       if(!alive())return;
-      const local=focusProjection(index,root,mode,limit);
+      const local=initial||focusProjection(index,root,mode,limit);
       if(!alive()||!local)return;
       this.index=local;this.settings=local.settings;content.empty();this.mount(local,restore,alive);
     }catch(e){
@@ -3915,6 +4001,8 @@ class NodeGraphSurface {
     const read=()=>this.reader.scrollTo();
     const show=(readTop=0)=>{
       const id=this.selected,reader=this.reader,n=local.nodes.get(id)||{id,title:id};
+      if(id==null){this.clickOrigin=null;reader.clear();detail.empty();detail.hidden=true;return;}
+      detail.hidden=false;
       const current=()=>alive()&&this.reader===reader&&this.selected===id;
       detail.empty();detail.createEl("strong",{text:n.title||id});
       const selectedRev=reader.rev+1;
@@ -3929,12 +4017,15 @@ class NodeGraphSurface {
       }).then(()=>{if(current()&&reader.rev===selectedRev&&readTop)reader.body.scrollTop=readTop;});
     };
     const canvas=graphCol.createDiv();
+    let dependencyScope=null;
+    this.scopeRoot=null;
     const select=(id,event)=>{
       if(event?.type==="click"&&event.detail===1){
-        this.clickOrigin={id,selected:this.selected,readTop:this.reader.body.scrollTop};
+        this.clickOrigin={id,selected:this.selected,scopeRoot:this.scopeRoot,readTop:this.reader.body.scrollTop};
       }else if(!event||event.detail===0)this.clickOrigin=null;
       this.selected=id; show();
       diagramPainters.get(this.holder)?.select(id);
+      dependencyScope?.select(g.depths.has(id)?id:null);
     };
     if(g.depths.size<=150 && g.edges.length<=400) {
       const key=JSON.stringify([this.root,this.mode,String(this.limit)]);
@@ -3944,11 +4035,25 @@ class NodeGraphSurface {
       const keywordIndex=graphKeywordEntries([...g.depths.keys()].map(id=>local.nodes.get(id)||{id}));
       const adjacent=new Map([...g.depths.keys()].map(id=>[id,new Set()]));
       for(const [a,b] of g.edges){adjacent.get(a).add(b);adjacent.get(b).add(a);}
-      let result=null;
+      // Only inspect the loaded edges. A node can also have dependencies
+      // outside this depth or direction; do not fetch those into the diagram.
+      let result=null,proof=null,scopeIds=null;
+      const prerequisites=id=>{
+        if(!proof){
+          proof=new Map([...g.depths.keys()].map(key=>[key,{deps:[],near:new Set()}]));
+          for(const [a,b,kind] of g.edges)if(!kind||kind==="proof"){
+            proof.get(a).deps.push(b);
+            proof.get(a).near.add(b);proof.get(b).near.add(a);
+          }
+        }
+        return proof.get(id).deps;
+      };
+      const scopeVisible=id=>scopeIds?scopeIds.has(id):g.depths.has(id);
+      const neighbors=id=>scopeIds?proof.get(id).near:adjacent.get(id);
       const setResult=()=>{
         if(!alive())return;
-        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
-        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
+        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),scopeVisible,neighbors,keywordSettings.context);
+        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result,scopeIds);
       };
       const getPainter=()=>diagramPainters.get(this.holder);
       const adjustZoom=offset=>{
@@ -3957,10 +4062,14 @@ class NodeGraphSurface {
         p.zoomTo(offset?p.zoomLevel()+offset:FOCUS_ZOOM_DEFAULT);
         syncZoom();
       };
-      const {bar,actions,search,out:zoomOut,plus:zoomIn,reset:zoomReset}=graphToolbar(content,tr,{
+      const {bar,actions,search,scope,out:zoomOut,plus:zoomIn,reset:zoomReset}=graphToolbar(content,tr,{
+        dependencies:this.mode==="related"?null:{selected:g.depths.has(this.selected)?this.selected:null,prerequisites,
+          refresh:ids=>{scopeIds=ids;this.scopeRoot=scope.root;setResult();}},
         keyword:keywordSettings,onKeyword:setResult,readerLabel:tr("readText"),onRead:read,
         onStep:adjustZoom,onReset:()=>adjustZoom(0)
       });
+      dependencyScope=scope;
+      if(g.depths.has(restore?.scopeRoot))scope?.setRoot(restore.scopeRoot);
       content.insertBefore(bar,filters);
       this.keywordControl=search;
       const syncZoom=()=>{
@@ -3975,8 +4084,8 @@ class NodeGraphSurface {
         this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
         const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
         restoringCamera=null;
-        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent);
-        if(result)getPainter()?.filter(result);
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent,neighbors);
+        if(result||scopeIds)getPainter()?.filter(result,scopeIds);
         syncZoom();
       };
       layoutSelect(actions,tr,this.layoutMode,value=>{
@@ -4034,7 +4143,8 @@ class NodeGraphSurface {
   focusNode(id,fromDouble=false){
     if(this.closed||id===this.root||!this.index?.nodes.has(id))return;
     const prior=fromDouble&&this.clickOrigin?.id===id?this.clickOrigin:null;
-    const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?.selected??this.selected,
+    const prev={root:this.root,limit:this.limit,mode:this.mode,layout:this.layoutMode,selected:prior?prior.selected:this.selected,
+      scopeRoot:prior?prior.scopeRoot:this.scopeRoot,
       left:this.holder?.scrollLeft??0,top:this.holder?.scrollTop??0,
       zoom:diagramPainters.get(this.holder)?.zoomLevel()??FOCUS_ZOOM_DEFAULT,hostTop:this.contentEl.scrollTop,
       readTop:prior?.readTop??this.reader?.body.scrollTop??0};
@@ -4054,7 +4164,10 @@ class GraphModal extends Modal {
   onOpen(){
     if(this.graphWindows===null)return;
     this.modalEl.addClass("mg-modal");
-    this.surface=new NodeGraphSurface(this.app,this.getIndex,this.root,this.contentEl,null,null,this.settings);void this.surface.draw();
+    this.surface=new NodeGraphSurface(this.app,this.getIndex,this.root,this.contentEl,null,null,this.settings);
+    const initial=this.initial;this.initial=null;
+    if(initial)this.surface.mode=initial.graph.mode;
+    void this.surface.draw(null,initial);
   }
   onClose(){this.graphWindows?.delete(this);this.graphWindows=null;const surface=this.surface;this.surface=null;surface?.dispose();}
 }
@@ -4904,12 +5017,40 @@ async function showPaperGraph(app,el,ctx,src,getIndex,startSettings){
   if(!paper)throw Error(graphText(startSettings,"overviewConfig"));
   return showGraphOverview(app,el,ctx,{paper,scope:request[2]==="cross"?"cross":"paper"},getIndex,startSettings);
 }
+// A scope is a visibility mask on the current projection, not a new graph.
+// Iterating a growing Set visits each prerequisite once, even with cycles.
+function graphDependencyControl(actions,tr,{selected,prerequisites,refresh}){
+  const group=graphAttrs(actions.createDiv({cls:"mg-dependency-scope"}),{role:"group","aria-label":tr("graphScope")});
+  const all=graphAttrs(button(group,tr("graphFull"),()=>setRoot(null)),{"data-scope":"all","aria-pressed":true});
+  const only=graphAttrs(button(group,tr("graphDependencies"),()=>{if(selected!=null)setRoot(selected);}),
+    {"data-scope":"dependencies","aria-pressed":false,title:tr("graphDependenciesHelp")});
+  let root=null;
+  only.disabled=selected==null;
+  function setRoot(id){
+    if(id===root)return;
+    root=id;
+    const keep=root==null?null:new Set([root]);
+    if(keep)for(const node of keep)for(const dep of prerequisites(node))keep.add(dep);
+    all.setAttribute("aria-pressed",String(!keep));
+    only.setAttribute("aria-pressed",String(!!keep));
+    only.disabled=!keep&&selected==null;
+    refresh(keep);
+  }
+  return {get root(){return root;},setRoot,select(id){
+    selected=id;
+    only.disabled=root==null&&selected==null;
+    // Dismissing the reader must not widen a previously chosen scope.
+    if(root!=null&&selected!=null)setRoot(selected);
+  }};
+}
+
 // Search, the reader shortcut and the zoom group belong to one toolbar.
 // Camera actions stay with their renderer: fit a world, or reset card zoom.
-function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,onStep,onReset,fit=false}){
+function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,onStep,onReset,fit=false,dependencies}){
   const bar=parent.createDiv({cls:"mg-overview-toolbar"});
   const search=graphKeywordControl(bar,tr,keyword,onKeyword);
   const actions=bar.createDiv({cls:"mg-controls mg-view-actions"});
+  const scope=dependencies?graphDependencyControl(actions,tr,dependencies):null;
   const focus=onFocus?button(actions,tr("focusNode"),onFocus):null;
   if(focus){focus.addClass("mg-focus-current");focus.disabled=true;}
   button(actions,readerLabel,onRead).addClass("mg-scroll-to-reader");
@@ -4919,7 +5060,7 @@ function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,on
   const reset=button(zoom,fit?tr("fitView"):"100%",onReset);
   if(fit)reset.setAttribute("title",tr("fitViewHelp"));
   else reset.addClass("mg-zoom-percent");
-  return {bar,search,actions,focus,out,plus,reset};
+  return {bar,search,actions,scope,focus,out,plus,reset};
 }
 function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
   const chapters=filters.createEl("details",{cls:"mg-book-chapters"});
@@ -4963,11 +5104,11 @@ function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
   const searchIndex=new Map(rankRows.direct.map(({node})=>[node.id,format([overviewFullTitle(node),node.id,node.paper||"",node.path].join("\n"))]));
   function syncTypes(){
     const rows=rankRows[metric];
-    eligible=handlers.hasHiddenTypes()?[]:rows;
+    eligible=handlers.hasRankFilter()?[]:rows;
     if(eligible!==rows){
       let rank=0,lastScore;
       for(const row of rows){
-        if(!handlers.rankTypeVisible(row.node.kind))continue;
+        if(!handlers.rankNodeVisible(row.node))continue;
         if(!eligible.length||row.score!==lastScore)rank=eligible.length+1;
         eligible.push({...row,rank});
         lastScore=row.score;
@@ -5404,12 +5545,27 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     canvas.invalidate();
   }
   const foldedNode=id=>book&&collapsed.has(byId.get(id)?.bookGroup);
-  const baseNodeVisible=id=>byId.has(id)&&!hiddenKinds.has(kindsById.get(id))&&!foldedNode(id);
+  let dependencyIds=null,auxButton=null;
+  const inScope=id=>!dependencyIds||dependencyIds.has(id);
+  const baseNodeVisible=id=>inScope(id)&&byId.has(id)&&!hiddenKinds.has(kindsById.get(id))&&!foldedNode(id);
   const nodeVisible=id=>baseNodeVisible(id)&&(!keyword||keyword.visible.has(id));
-  const edgeVisible=e=>(showAux||!e.aux)&&nodeVisible(e.source)&&nodeVisible(e.target);
+  const includeEdge=e=>!e.aux||showAux&&!dependencyIds;
+  const edgeVisible=e=>includeEdge(e)&&nodeVisible(e.source)&&nodeVisible(e.target);
+  function* prerequisitesOf(id){
+    // Index direction is result -> prerequisite, opposite the arrows drawn.
+    for(const {e} of incident.get(id)||[])if(!e.aux&&e.source===id)yield e.target;
+  }
+  function setDependencyScope(ids){
+    if(!alive())return;
+    stopOverviewMotion();
+    dependencyIds=ids;
+    auxButton.disabled=!!ids;
+    bookControls?.syncTypes();
+    updateVisibility();highlight(pinned);
+  }
   function* keywordNeighbors(id){
     for(const {e} of incident.get(id)||[]){
-      if(!showAux&&e.aux)continue;
+      if(!includeEdge(e))continue;
       yield e.source===id?e.target:e.source;
     }
   }
@@ -5689,10 +5845,10 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     if(!alive()||grouped&&!proofIsCurrent())return;
     centerRevision++;
     if(book)setBookTab(id);
-    clearBundle();pinned=id;highlight(id);
+    const shown=byId.get(id);
+    clearBundle();pinned=id;dependencyScope?.select(shown.neighborhoodSource?null:id);highlight(id);
     scheduleLabels();
     const rev=reader.rev+1;
-    const shown=byId.get(id);
     const result=grouped?reader.show(shown):reader.show(shown,resolve,alive);
     void result.then(()=>{
       if(alive()&&readTop&&pinned===id&&reader.rev===rev)reader.body.scrollTop=readTop;
@@ -5706,9 +5862,10 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     // Capture on the HTML hit target so native mouse double-clicks keep their target.
     (vertices.get(node)||pic).setPointerCapture?.(ev.pointerId);
     if(fingers.size>=2){mouseClicks=[];pinch={...pair(),x,y,z};drag=null;return;}
-    drag={node,p,base:node?{...positions.get(node)}:{x,y},moved:false,id:ev.pointerId};
+    const tap=!node&&ev.target===pic&&ev.isPrimary!==false&&(pinned||selectedBundle)?{x:ev.clientX,y:ev.clientY}:null;
+    drag={node,p,tap,base:node?{...positions.get(node)}:{x,y},moved:false,id:ev.pointerId};
   };
-  const resetSelection=()=>{centerRevision++;clearBundle();pinned=null;highlight(null);reader.clear();};
+  const resetSelection=()=>{centerRevision++;clearBundle();pinned=null;dependencyScope?.select(null);highlight(null);reader.clear();};
   const focusNode=(id,prior=null)=>{
     if(grouped||!alive())return;
     if(hood){
@@ -5727,6 +5884,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     const exit=()=>{
       const surface=focused;focused=null;surface?.dispose();
       focusTools.hidden=true;focusPane.hidden=true;pane.hidden=false;
+      if(prior?.scopeRoot!=null)dependencyScope?.setRoot(prior.scopeRoot);
       if(oldSelection!==pinned){
         if(oldSelection&&nodeVisible(oldSelection))activate(oldSelection,prior?.readTop);
         else resetSelection();
@@ -5738,7 +5896,8 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     focused=new NodeGraphSurface(app,getIndex,id,focusPane,exit,tr(book?"backOverview":note?"backNote":cross?"backCross":"backPaper"),settings,layoutMode);
     void focused.draw();
   };
-  const {bar:controls,actions,search,focus}=graphToolbar(pane,tr,{
+  const {bar:controls,actions,search,focus,scope:dependencyScope}=graphToolbar(pane,tr,{
+    dependencies:grouped?null:{selected:pinned,prerequisites:prerequisitesOf,refresh:setDependencyScope},
     keyword:keywordSettings,onKeyword:applyKeyword,
     readerLabel:request.chapter?reader.caption:tr(grouped?"basesProofPanel":"readText"),
     onRead:()=>reader.scrollTo(),onFocus:grouped?null:()=>focusNode(pinned),
@@ -5773,7 +5932,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   undoButton.disabled=true;
   undoButton.setAttribute("title",tr("undoArrangeHelp"));
   if(!grouped){
-    const auxButton=button(options,tr("hideAux"),()=>{
+    auxButton=button(options,tr("hideAux"),()=>{
       stopOverviewMotion();
       showAux=!showAux; auxButton.textContent=showAux?tr("hideAux"):tr("showAux");updateVisibility();highlight(selected);
     });
@@ -5823,7 +5982,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   if(book){
     bookControls=buildBookControls(controlsMount,filters,tr,bookGroups,rankRows,collapsed,
       {setMetric:setBookMetric,setDepth:setBookDepth,setGroups:setBookGroups,reveal:revealBook,
-        hasHiddenTypes:()=>hiddenKinds.size>0,rankTypeVisible:kind=>!hiddenKinds.has(kind)});
+        hasRankFilter:()=>hiddenKinds.size>0||!!dependencyIds,rankNodeVisible:n=>inScope(n.id)&&!hiddenKinds.has(n.kind)});
     bookControls.syncMetric(metric,depth);
   }
   if(cross){
@@ -5922,12 +6081,21 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     else if(old.moved&&(!old.node||!motion.release()))scheduleLabels();
     if(commit&&old.node&&!old.moved){
       if(ev.pointerType==="mouse"){
-        mouseClicks.push({id:old.node,selected:pinned,readTop:reader.body.scrollTop});
+        mouseClicks.push({id:old.node,selected:pinned,scopeRoot:dependencyScope?.root,readTop:reader.body.scrollTop});
         if(mouseClicks.length>2)mouseClicks.shift();
       }else mouseClicks=[];
       activate(old.node);
-    }else mouseClicks=[];
+    }else{
+      mouseClicks=[];
+      if(commit&&!old.moved&&old.tap&&(pinned||selectedBundle)&&alive()&&
+         graphBlankTap(ev,old.tap,pic,layer,canvas.canvas,pixelScale*z,visibleScene.edges))resetSelection();
+    }
   };
+  pane.addEventListener("keydown",ev=>{
+    if((pinned||selectedBundle)&&!drag&&!pinch&&alive()&&graphSelectionEscape(ev,pic)){
+      bundleFocus=bundleHover=null;resetSelection();
+    }
+  });
   pic.addEventListener("pointerup",ev=>finish(ev,true));
   pic.addEventListener("pointercancel",ev=>finish(ev,false));
   pic.addEventListener("lostpointercapture",ev=>finish(ev,false));
@@ -5938,7 +6106,7 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
     if(a.id!==b.id||(targetId&&targetId!==b.id))return;
     ev.preventDefault();focusNode(b.id,a);
   });
-  pic.addEventListener("wheel",ev=>{ev.preventDefault();const [px,py]=pointer(ev);zoom(Math.exp(Math.max(-.3,Math.min(.3,-ev.deltaY*.002))),px,py);},{passive:false});
+  pic.addEventListener("wheel",ev=>{if(drag)drag.tap=null;ev.preventDefault();const [px,py]=pointer(ev);zoom(Math.exp(Math.max(-.3,Math.min(.3,-ev.deltaY*.002))),px,py);},{passive:false});
   renderPositions();updateVisibility();
   if(groupState.layoutCameras[layoutMode]){({x,y,z,minZoom}=groupState.layoutCameras[layoutMode]);transform();}
   else{fitGraph();transform();}
@@ -6237,6 +6405,11 @@ class MathGraphSettingsTab extends PluginSettingTab{
         try{await save(s=>({...s,readingFrames:enabled}));}
         catch(e){if(!current())return;t.setValue(plugin.settings.readingFrames!==false);new Notice(tr("graphSettingsSaveFail")+e.message);}
       }));
+    new Setting(el).setName(tr("readingDependencyButton")).setDesc(tr("readingDependencyButtonHelp"))
+      .addToggle(t=>t.setValue(settings.readingDependencyButton===true).onChange(async enabled=>{
+        try{await save(s=>({...s,readingDependencyButton:enabled}));}
+        catch(e){if(!current())return;t.setValue(plugin.settings.readingDependencyButton===true);new Notice(tr("graphSettingsSaveFail")+e.message);}
+      }));
     new Setting(el).setName(tr("graphPreview")).setDesc(tr("previewHelp"))
       .addButton(b=>b.setButtonText(tr("previewButton")).onClick(()=>{
         if(current())void plugin.openSettingsPreview().catch(e=>current()&&new Notice(tr("previewFail")+e.message));
@@ -6365,7 +6538,7 @@ class GraphScopedPicker extends FuzzySuggestModal{
   }
 }
 class GraphNodePreviewPicker extends GraphScopedPicker{
-  constructor(plugin,nodes,scope){super(plugin);this.scope=scope;this.nodes=nodes.map(graphSourceCard);this.setPlaceholder(graphText(plugin.settings,"chooseNode"));}
+  constructor(plugin,nodes,scope){super(plugin);this.scope=scope;this.nodes=nodes.map(graphSourceCard);this.setPlaceholder(graphText(plugin.settings,scope.dependencies?"chooseDependencyNode":"chooseNode"));}
   getItems(){return this.nodes;}
   getItemText(n){return n.title+" · "+n.id;}
   commitGraphChoice(n){if(this.nodes.includes(n))graphPreviewPick(this.plugin,this.scope,n);}
@@ -7360,23 +7533,36 @@ function graphPreviewFresh(plugin,scope){
   const entry=plugin.cache.get(scope.path);
   return entry?.mtime===scope.mtime&&entry?.size===scope.size;
 }
+// Only a deliberate click can consult the index. A hot Reading mirror can
+// already contain new edges while the saved node still has the same ID.
+async function graphDependencyIndex(plugin,scope,current,hotSource=null){
+  const index=current()?await plugin.getLatestIndex(current):null;
+  if(!index||index!==plugin.snapshot||!current()||!graphPreviewFresh(plugin,scope))return null;
+  const {path}=scope,witnesses=plugin.graphRefresh.witnesses;
+  if(witnesses.sourceConfirmed(path,plugin.cache.get(path),hotSource))return index;
+  const saved=await plugin.app.vault.cachedRead(plugin.app.workspace.getActiveFile());
+  if(!current()||index!==plugin.snapshot||!graphPreviewFresh(plugin,scope))return null;
+  if(typeof saved!=="string"||hotSource!==null&&saved!==hotSource||!witnesses.matchesSaved(path,saved))
+    throw Error(graphText(plugin.settings,"dependencySaveFirst"));
+  return index;
+}
 function graphPreviewPick(plugin,scope,n){
   if(!plugin.graphWindows)return;
   const current=plugin.snapshot?.nodes.get(n.id);
-  if(!graphPreviewFresh(plugin,scope)||!current||current.path!==scope.path||
+  if(!graphPreviewFresh(plugin,scope)||!current||current.path!==scope.path||plugin.snapshot.duplicates.has(n.id)||
      current.anchor!==n.anchor||current.title!==n.title){
     new Notice(graphText(plugin.settings,"graphEntryChanged"));return;
   }
-  plugin.graphWindows.node(n.id);
+  plugin.graphWindows.node(n.id,scope.dependencies?"before":"all");
 }
-async function graphPreviewHere(plugin){
+async function graphPreviewHere(plugin,dependencyScope=null){
   const {workspace}=plugin.app,file=workspace.getActiveFile();
   if(file?.extension!=="md"){new Notice(graphText(plugin.settings,"openNoteFirst"));return;}
-  const scope=graphEntryScope(plugin,file);
+  const scope=dependencyScope?{...dependencyScope,dependencies:true}:graphEntryScope(plugin,file);
   const valid=()=>graphEntryCurrent(plugin,scope);
-  const index=await plugin.getLatestIndex(valid);
+  const index=dependencyScope?await graphDependencyIndex(plugin,scope,valid):await plugin.getLatestIndex(valid);
   if(!plugin.graphWindows||graphEntryToken(plugin.graphWindows)!==scope.windowKey)return;
-  if(!index||!valid()||plugin.snapshotGeneration!==plugin.generation){
+  if(!index||index!==plugin.snapshot||!valid()||plugin.snapshotGeneration!==plugin.generation){
     new Notice(graphText(plugin.settings,"graphEntryChanged"));return;
   }
   const view=workspace.activeLeaf?.view,owner=workspace.activeEditor||view;
@@ -7393,7 +7579,7 @@ async function graphPreviewHere(plugin){
   }
   if(!here.length){new Notice(graphText(plugin.settings,"graphPreviewEmpty"));return;}
   if(!graphPreviewFresh(plugin,scope)){new Notice(graphText(plugin.settings,"graphEntryChanged"));return;}
-  if(here[0].paper){plugin.openQuickGraph({...scope,paper:here[0].paper});return;}
+  if(!scope.dependencies&&here[0].paper){plugin.openQuickGraph({...scope,paper:here[0].paper});return;}
   if(here.length===1){graphPreviewPick(plugin,scope,here[0]);return;}
   new GraphNodePreviewPicker(plugin,here,scope).open();
 }
@@ -7849,9 +8035,11 @@ function graphLauncherContext(plugin,options={}){
   const hint=graphLaunchSpot(local,entry?.parsed?.ranges,line);
   const spot=hint&&graphLaunchStable(plugin,editor,path,entry,hint)?hint:null;
   const inspect=cursor&&(!local||!!hint||!plugin.graphRefresh?.witnesses?.stable?.(path,entry));
-  const route=inspect?{...cursor,...graphEntryScope(plugin,file)}:null;
-  const readScope=!editor&&options.source!=="file"&&local?.length===1?graphEntryScope(plugin,file):null;
-  return {file,path,cursor,local,paperId,book,snapshot,line,spot,route,readScope,editing:!!editor};
+  const current=ws.activeLeaf?.view?.file===file&&ws.getActiveFile()===file;
+  const scope=current?graphEntryScope(plugin,file):null;
+  const route=inspect?{...cursor,...(scope||graphEntryScope(plugin,file))}:null;
+  const readScope=!editor&&options.source!=="file"&&local?.length===1?(scope||graphEntryScope(plugin,file)):null;
+  return {file,path,cursor,local,paperId,book,snapshot,line,spot,route,readScope,editing:!!editor,scope};
 }
 function graphLauncherActions(context){
   if(!context)return [];
@@ -7860,6 +8048,7 @@ function graphLauncherActions(context){
   if(focus)actions.push({...route,readScope,kind:"node",id:focus.id,precise:!!spot,
     title:shortGraphText(focus.title||focus.id,75),label:"graphLauncherNode",icon:"circle-dot"});
   else if(route)actions.push({...route,kind:"node",label:"graphLauncherCursor",icon:"circle-dot"});
+  if(context.scope)actions.push({kind:"dependencies",scope:context.scope,label:"graphLauncherDependencies",icon:"list-tree"});
   if(!local||local.length)actions.push({kind:"note",label:"graphLauncherNote",icon:"file-text"});
   actions.push({kind:"neighborhood",label:"graphLauncherNeighborhood",icon:"waypoints"});
   if(paperId){
@@ -8204,8 +8393,8 @@ function inspectMathRangeChanges(before, after, changes) {
 function createMathRangeExtension({ RangeSet, RangeValue, StateField, StateEffect }) {
   const rebuildEffect = StateEffect.define();
   class MathRangeValue extends RangeValue {
-    constructor(id) { super(); this.id = id; }
-    eq(other) { return this.id === other.id; }
+    constructor(id,kind) { super(); this.id = id; this.kind = kind; }
+    eq(other) { return this.id === other.id && this.kind === other.kind; }
   }
   // Paragraph insertion at the first body's first position belongs to it.
   MathRangeValue.prototype.startSide = -1;
@@ -8214,7 +8403,7 @@ function createMathRangeExtension({ RangeSet, RangeValue, StateField, StateEffec
     const parsed = scanMathRanges(doc);
     return {
       phase: parsed.limited ? "limited" : "ready",
-      set: RangeSet.of(parsed.ranges.map(r => new MathRangeValue(r.id).range(r.from, r.to)), true),
+      set: RangeSet.of(parsed.ranges.map(r => new MathRangeValue(r.id,r.data.kind).range(r.from, r.to)), true),
       fullScannedLines: parsed.examined, inspectedLines: 0
     };
   }
@@ -8537,7 +8726,7 @@ function mgReadingHotIndex(mirror){
           for(;l<=h&&k<64&&!this.line(l).trim();l++,k++);
           for(;h>=l&&k<64&&!this.line(h).trim();h--,k++);
           if(k>=64)return;
-          known={id:id.id,a:l,b:h,open,close};ranges.set(id.id,known);
+          known={id:id.id,kind:id.kind,a:l,b:h,open,close};ranges.set(id.id,known);
         }
         if(known.a<=s&&known.b>=e)result=known;
       });
@@ -8571,7 +8760,7 @@ function mgReadingIndex(text) {
     while(b>=a&&!lines[b].trim())b--;
     // The nonblank content position excludes preceding boundary pairs.
     // It's already available from this pass; never scan prose to find matches.
-    if(a<=b)ranges.push({id:p.id,a,b,open:p.startLine-1,close:p.endLine+1,order:prefix[a]-2*ranges.length});
+    if(a<=b)ranges.push({id:p.id,kind:p.data.kind,a,b,open:p.startLine-1,close:p.endLine+1,order:prefix[a]-2*ranges.length});
   }
   return {
     ranges,count:lines.length,line:n=>lines[n],from:n=>offsets[n],end:n=>offsets[n+1],
@@ -8671,6 +8860,20 @@ function newReadingSession(shared){
   // One source authority per open file, regardless of how many preview panes
   // share it. A page owns section coordinates, never a separate disk clock.
   const sources=new Map();
+  // The bounded palette belongs to our overlay, never the note or editor.
+  // A saved override (or reset) repaints via inheritance, even across windows.
+  let palette="";
+  function refreshPalette(){
+    let next="";
+    for(const [key,{color}] of Object.entries({...GRAPH_BUILTIN_KINDS,...plugin.settings.nodeKinds})){
+      if(GRAPH_KIND_KEY.test(key)&&GRAPH_COLOR.test(color))next+="--mg-reading-kind-"+key+":"+color+";";
+    }
+    if(next===palette)return;
+    palette=next;
+    for(const channel of sources.values())for(const page of channel.pages)
+      if(page.anchor)page.anchor.style.cssText=palette;
+  }
+  refreshPalette();
   function join(page){
     if(page.channel)return page.channel;
     const path=page.path;
@@ -8707,7 +8910,94 @@ function newReadingSession(shared){
   // Detached elements must not be retained by the plugin or polled each frame.
   const deferred=new WeakMap();
   let live=true;
+  // One optional control in the active note's gutter, not a control per
+  // range. Never listen on the document, edit the Markdown or intercept text.
+  let activeAction=null;
+  function syncAction(page){
+    const {root}=page;
+    const host=plugin.settings.readingDependencyButton===true&&page.layer?.isConnected&&
+      root.closest(".markdown-preview-view");
+    if(page.action?.host===host)return;
+    page.action?.dispose();
+    if(!host)return;
+    const doc=root.ownerDocument;
+    let holder,button,hit=null;
+    function hide(){
+      if(!hit)return;
+      // Removing a focused button can dispatch focusout synchronously.
+      hit=null;if(activeAction===action)activeAction=null;
+      holder.remove();
+    }
+    function ready(){
+      const view=plugin.app.workspace.activeLeaf?.view,snapshot=page.channel?.snapshot;
+      return live&&page.action===action&&parents.get(root)===page&&page.index&&page.channel&&page.layer?.isConnected&&
+        !page.quarantine&&!page.proposal&&!page.channel?.read&&!page.channel?.structural&&
+        (!snapshot||snapshot.file===page.file&&!changed(snapshot)&&snapshot.text===page.source)&&
+        view?.getMode?.()==="preview"&&view.file===page.file&&view.containerEl?.contains(root);
+    }
+    function open(event){
+      if(!hit||event.defaultPrevented||event.button!==0)return;
+      const {el,part,epoch}=hit,snapshot=page.channel?.snapshot;
+      const current=()=>ready()&&page.epoch===epoch&&page.channel?.snapshot===snapshot&&
+        part.node.isConnected&&!part.withdrawn&&
+        mgReadingPreviewRoot(part.node)===root&&page.owners.get(el)?.parts.includes(part)&&stillOwned(page,el);
+      hide();
+      if(current())void plugin.openReadingNodeDependencies(part.range.id,page.path,current,snapshot?null:page.source);
+    }
+    function enter(event){
+      const target=event.target;
+      if(event.buttons||event.pointerType==="touch"||doc.getSelection()?.isCollapsed===false||
+         !ready()||mgReadingPreviewRoot(target)!==root||target.closest(".mg-overview-surface, .mg-reader-side"))return hide();
+      // Between a narrow paragraph and its gutter the pointer can cross
+      // bare sizer padding. Only an actual different passage may retarget it.
+      if(target===root)return;
+      let el=target;
+      while(el&&el!==root&&!page.owners.has(el))el=el.parentElement;
+      const owner=page.owners.get(el);
+      if(!owner?.valid||owner.child?.dead)return hide();
+      const part=owner.parts.find(p=>!p.withdrawn&&p.node.contains(target));
+      if(!part||!part.node.isConnected)return hide();
+      if(hit?.part===part&&hit.epoch===page.epoch)return;
+      // Reuse the last paint's measurements in scroll-relative coordinates.
+      // Only this fragment needs to have a verified, visible box.
+      const g=page.lastPaint?.bounds,b=page.lastPaint?.boxes.get(part.node);
+      if(!g||!b||b.width<1||b.height<1)return hide();
+      const {rootBox,anchorBox,left,right,sx,sy}=g;
+      const end=Math.max(rootBox.right,b.right),start=Math.min(rootBox.left,b.left);
+      const x=end+33*sx<=right?end+9*sx:start-33*sx;
+      if(x<left||x+24*sx>right)return hide();
+      if(!holder){
+        holder=doc.createElement("div");holder.className="mg-reading-action";
+        button=doc.createElement("button");button.type="button";button.className="mg-reading-dependencies";
+        if(typeof setIcon==="function")setIcon(button,"network");else button.textContent="⑂";
+        button.onclick=open;holder.appendChild(button);
+      }
+      if(activeAction!==action)activeAction?.hide();
+      activeAction=action;hit={el,part,epoch:page.epoch};
+      button.title=graphText(plugin.settings,"readingDependencyOpen");button.setAttribute("aria-label",button.title);
+      button.style.left=(x-anchorBox.left)/sx+"px";
+      button.style.top=(b.top-anchorBox.top)/sy+"px";
+      if(!holder.isConnected)page.anchor.after(holder);
+    }
+    function exit(event){
+      if(event.type==="focusout"?host.contains(event.relatedTarget):button&&doc.activeElement===button)return;
+      hide();
+    }
+    const events=[[root,"pointerover",enter],[root,"focusin",enter],[root,"pointerdown",hide],
+      [host,"pointerleave",exit],[host,"focusout",exit]];
+    const action=page.action={host,hide,dispose(){
+      hide();if(button)button.onclick=null;
+      for(const [el,name,fn] of events)el.removeEventListener(name,fn);
+      page.action=null;
+    }};
+    for(const [el,name,fn] of events)el.addEventListener(name,fn);
+  }
+  function refreshSettings(){
+    refreshPalette();
+    for(const channel of sources.values())for(const page of channel.pages)syncAction(page);
+  }
   function resetInk(page) {
+    page.action?.dispose();
     const {root,win}=page;
     if(page.raf!==null)win.cancelAnimationFrame(page.raf);
     page.raf=null;page.probes=null;page.lastPaint=null;
@@ -8731,7 +9021,7 @@ function newReadingSession(shared){
     if(!live||!page.observer||parents.get(page.root)!==page)return;
     // Structural changes, removals and resize notifications win over local probes.
     if(!node)page.probes=null;
-    else if(page.lastPaint){
+    else if(page.lastPaint?.canProbe){
       if(page.raf===null)page.probes=new Set();
       page.probes?.add(node);
     }
@@ -8750,24 +9040,25 @@ function newReadingSession(shared){
     const rootBox=root.getBoundingClientRect(),anchorBox=anchor.getBoundingClientRect(),viewBox=preview.getBoundingClientRect();
     const sx=anchorBox.width/anchor.offsetWidth,sy=rootBox.height/root.offsetHeight;
     if(!(sx>0&&sy>0&&Number.isFinite(sx)&&Number.isFinite(sy)&&rootBox.height>1))return null;
-    const leftEdge=Math.max(rootBox.left-8*sx,viewBox.left+(preview.clientLeft||0)*sx);
-    const rightEdge=Math.min(rootBox.right+8*sx,viewBox.left+((preview.clientLeft||0)+preview.clientWidth)*sx);
+    const left=viewBox.left+(preview.clientLeft||0)*sx,right=left+preview.clientWidth*sx;
+    const leftEdge=Math.max(rootBox.left-8*sx,left);
+    const rightEdge=Math.min(rootBox.right+8*sx,right);
     if(rightEdge-leftEdge<2)return null;
     const stamp=[rootBox.left,rootBox.top,rootBox.width,rootBox.height,anchorBox.left,anchorBox.top,
       sx,sy,leftEdge,rightEdge,preview.clientWidth,viewBox.height].join(":");
-    return {rootBox,anchorBox,sx,sy,leftEdge,rightEdge,stamp};
+    return {rootBox,anchorBox,left,right,sx,sy,leftEdge,rightEdge,stamp};
   }
   function paint(page){
     const {root,probes,lastPaint}=page;
     page.probes=null;page.lastPaint=null;
-    const parts=[],measurements=new Map();
-    if(!page.index||page.proposal?.hot){page.layer?.replaceChildren();return;}
+    const parts=[],measurements=new WeakMap();
+    if(!page.index||page.proposal?.hot){page.action?.hide();page.layer?.replaceChildren();return;}
     // The native host may preserve the sizer but replace its siblings.
     if(page.layer&&(!page.layer.isConnected||page.anchor?.parentNode!==root.parentNode)){
       page.anchor?.remove();page.anchor=null;page.layer=null;
     }
-    const layout=probes&&lastPaint?geometry(page):null;
-    if(layout&&layout.stamp===lastPaint.stamp&&root.ownerDocument.fonts?.status!=="loading"){
+    const layout=probes&&lastPaint?.canProbe?geometry(page):null;
+    if(layout&&layout.stamp===lastPaint.bounds.stamp&&root.ownerDocument.fonts?.status!=="loading"){
       let same=true;
       for(const node of page.tracked.keys())if(!root.contains(node)){same=false;break;}
       for(const node of probes){
@@ -8778,6 +9069,7 @@ function newReadingSession(shared){
       }
       if(same){page.lastPaint=lastPaint;return;}
     }
+    page.action?.hide();
     for(const entry of page.owners.values())for(const p of entry.parts){
       if(!entry.valid||p.withdrawn||!root.contains(p.node))continue;
       let box=measurements.get(p.node);
@@ -8790,12 +9082,14 @@ function newReadingSession(shared){
       // native sizer and its descendants don't gain a new containing block.
       page.anchor=root.ownerDocument.createElement("div");
       page.anchor.className="mg-reading-range-anchor";
+      page.anchor.style.cssText=palette;
       page.anchor.setAttribute("aria-hidden","true");
       page.layer=root.ownerDocument.createElement("div");
       page.layer.className="mg-reading-range-layer";
       page.anchor.appendChild(page.layer);
       root.after(page.anchor);
     }
+    if(plugin.settings.readingDependencyButton===true)syncAction(page);
     const bounds=layout||geometry(page);
     if(!bounds){page.layer.replaceChildren();return;}
     const {rootBox,anchorBox,sx,sy,leftEdge,rightEdge}=bounds;
@@ -8815,6 +9109,7 @@ function newReadingSession(shared){
       left=Math.max(base.left+1*sx,left-7*sx);right=Math.min(base.right-1*sx,right+7*sx);
       if(right<=left)continue;
       outlines.push({
+        kind:r.range.kind,
         cls:MGR_FRAME+(r.s===r.range.a?" mg-reading-range-top":"")+
           (r.e===r.range.b?" mg-reading-range-bottom":""),
         x:(left-base.left)/sx,y:(top-base.top)/sy,w:(right-left)/sx,h:(bottom-top)/sy
@@ -8833,16 +9128,20 @@ function newReadingSession(shared){
       if(!el){el=root.ownerDocument.createElement("div");layer.appendChild(el);}
       if(el.className!==b.cls)el.className=b.cls;
       const value=b.x+":"+b.y+":"+b.w+":"+b.h;
-      if(el.dataset.mgRect!==value){
+      if(el.dataset.mgRect!==value||el.dataset.mgKind!==b.kind){
         el.dataset.mgRect=value;
-        el.style.cssText="left:"+b.x+"px;top:"+b.y+"px;width:"+b.w+"px;height:"+b.h+"px";
+        // Only the canonical, validated kind key may enter a variable name.
+        const kind=el.dataset.mgKind=GRAPH_KIND_KEY.test(b.kind)?b.kind:"unknown";
+        el.style.cssText="left:"+b.x+"px;top:"+b.y+"px;width:"+b.w+"px;height:"+b.h+"px;"+
+          "--mg-reading-range-ink:var(--mg-reading-kind-"+kind+",var(--mg-reading-kind-unknown));";
       }
     }
     while(layer.childElementCount>outlines.length)layer.lastElementChild.remove();
-    if(parts.length===page.totalParts&&parts.length===page.owners.size&&
-       parts.every(p=>{const b=measurements.get(p.node);return b.width>=1&&b.height>=1;})){
-      page.lastPaint={stamp:bounds.stamp,boxes:new WeakMap(measurements)};
-    }
+    // Mixed pages still have useful fragment geometry. Only a complete,
+    // one-to-one paint may qualify for a local layout probe on the next edit.
+    const canProbe=parts.length===page.totalParts&&parts.length===page.owners.size&&
+      parts.every(p=>{const b=measurements.get(p.node);return b.width>=1&&b.height>=1;});
+    page.lastPaint={bounds,boxes:measurements,canProbe};
   }
   function syncParts(page,oldParts,newParts){
     if(oldParts.length===newParts.length&&oldParts.every((p,i)=>p.node===newParts[i].node))return;
@@ -8884,7 +9183,7 @@ function newReadingSession(shared){
     // can preserve geometry. Never infer that from string length alone.
     const ownerHere=page.owners.get(el),p=ownerHere?.parts[0];
     let local=false;
-    if(page.lastPaint&&ownerHere?.valid&&ownerHere.parts.length===1&&p.node===el&&
+    if(page.lastPaint?.canProbe&&ownerHere?.valid&&ownerHere.parts.length===1&&p.node===el&&
        next?.doc&&change&&change.length===change.newLength&&change.iterChangedRanges){
       let n=0;
       change.iterChangedRanges((a,b,c,d)=>{
@@ -9376,7 +9675,7 @@ function newReadingSession(shared){
     const a=owner.parts[0],b=parts[0];
     const probe=prev&&(prev.valid||edited===prev)&&page.docId===id&&parts.length===1&&
       owner.parts.length===1&&a.node===el&&b.node===el&&a.start===b.start&&a.end===b.end&&
-      a.s===b.s&&a.e===b.e&&a.range.id===b.range.id&&a.range.a===b.range.a&&a.range.b===b.range.b;
+      a.s===b.s&&a.e===b.e&&a.range.id===b.range.id&&a.range.kind===b.range.kind&&a.range.a===b.range.a&&a.range.b===b.range.b;
     syncParts(page,owner.parts,parts);
     owner.parts=parts;owner.valid=parts.length>0;
     page.owners.set(el,owner);
@@ -9460,10 +9759,10 @@ function newReadingSession(shared){
     }
     return false;
   }
-  return {accept,settled,structural,vaultChanged,reveal,dispose};
+  return {accept,settled,structural,vaultChanged,reveal,refreshSettings,dispose};
 }
 
-const {MarkdownRenderChild,editorInfoField,editorLivePreviewField}=require("obsidian");
+const {MarkdownRenderChild,editorInfoField,editorLivePreviewField,setIcon}=require("obsidian");
 const canRead=typeof MarkdownRenderChild==="function"&&typeof plugin.registerMarkdownPostProcessor==="function";
 // The host owns each render child. A detached hook must not hold a prior
 // session, source, owner, context or observer; never retarget it across hosts.
@@ -9479,7 +9778,8 @@ const shared={mirror:null};
 const editors=new Set();
 let session=null,index=null,disposed=false;
 function reading(enabled){
-  if(disposed||!canRead||!!session===enabled)return;
+  if(disposed||!canRead)return;
+  if(!!session===enabled){session?.refreshSettings();return;}
   if(enabled){
     if(index){
       shared.mirror=mgReadingMirror(index,editorInfoField);
@@ -9585,8 +9885,13 @@ function installGraphWindows(plugin) {
   const registry={
     trackPicker(picker){if(live)pickers.add(picker);},
     releasePicker(picker){pickers.delete(picker);},
-    node(id){
-      if(live)open(new GraphModal(plugin.app,valid=>plugin.getLatestIndex(valid),id,plugin.settings));
+    node(id,mode="all"){
+      if(!live)return;
+      const modal=new GraphModal(plugin.app,valid=>plugin.getLatestIndex(valid),id,plugin.settings);
+      // Project the already verified entry synchronously. A second async
+      // lookup could resolve this ID in a different note after a move.
+      if(mode==="before")modal.initial=focusProjection(plugin.snapshot,id,"before",1);
+      open(modal);
     },
     quick(scope){
       if(!live||plugin.quickGraph?.opened)return;
@@ -9715,6 +10020,7 @@ class MathGraphPrototype extends Plugin {
       return;
     }
     try{
+      if(action.kind==="dependencies"){await graphPreviewHere(this,action.scope);return;}
       if(action.kind==="note"||action.kind==="neighborhood"){await this.launchNoteGraph(action.kind,file);return;}
       if(action.kind==="paper"||action.kind==="cross"){await this.openPaperView(action.paper,path,action.kind);return;}
       if(action.kind==="book"){this.chooseBookScope(file,book);return;}
@@ -9734,6 +10040,26 @@ class MathGraphPrototype extends Plugin {
       }
       this.graphWindows?.node(node.id);
     }catch(e){if(valid())new Notice(graphText(this.settings,"nodeOpenFail")+(e?.message??String(e)));}
+  }
+  async openReadingNodeDependencies(id,path,isSourceCurrent,hotSource=null){
+    const owner=this.graphWindows,ws=this.app.workspace,file=ws.getActiveFile();
+    if(!owner||file?.extension!=="md"||file.path!==path||typeof isSourceCurrent!=="function")return;
+    const scope={...graphEntryScope(this,file),dependencies:true};
+    const current=()=>graphEntryCurrent(this,scope)&&ws.activeLeaf?.view?.file===file&&
+      ws.activeLeaf.view.getMode?.()==="preview"&&isSourceCurrent();
+    try{
+      if(!current())return;
+      const index=await graphDependencyIndex(this,scope,current,hotSource);
+      if(owner!==this.graphWindows)return;
+      if(!index||index!==this.snapshot||!current()||!graphPreviewFresh(this,scope)){
+        new Notice(graphText(this.settings,"graphEntryChanged"));return;
+      }
+      const node=index.nodes.get(id);
+      if(!node||node.path!==path||index.duplicates.has(id)){
+        new Notice(graphText(this.settings,index.duplicates.has(id)?"nodeDuplicate":"graphEntryChanged"));return;
+      }
+      owner.node(id,"before");
+    }catch(e){if(owner===this.graphWindows)new Notice(graphText(this.settings,"nodeOpenFail")+(e?.message??String(e)));}
   }
   launchPaper(scope){
     const owner=this.graphWindows;

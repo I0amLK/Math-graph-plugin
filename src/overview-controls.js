@@ -1,9 +1,37 @@
+// A scope is a visibility mask on the current projection, not a new graph.
+// Iterating a growing Set visits each prerequisite once, even with cycles.
+function graphDependencyControl(actions,tr,{selected,prerequisites,refresh}){
+  const group=graphAttrs(actions.createDiv({cls:"mg-dependency-scope"}),{role:"group","aria-label":tr("graphScope")});
+  const all=graphAttrs(button(group,tr("graphFull"),()=>setRoot(null)),{"data-scope":"all","aria-pressed":true});
+  const only=graphAttrs(button(group,tr("graphDependencies"),()=>{if(selected!=null)setRoot(selected);}),
+    {"data-scope":"dependencies","aria-pressed":false,title:tr("graphDependenciesHelp")});
+  let root=null;
+  only.disabled=selected==null;
+  function setRoot(id){
+    if(id===root)return;
+    root=id;
+    const keep=root==null?null:new Set([root]);
+    if(keep)for(const node of keep)for(const dep of prerequisites(node))keep.add(dep);
+    all.setAttribute("aria-pressed",String(!keep));
+    only.setAttribute("aria-pressed",String(!!keep));
+    only.disabled=!keep&&selected==null;
+    refresh(keep);
+  }
+  return {get root(){return root;},setRoot,select(id){
+    selected=id;
+    only.disabled=root==null&&selected==null;
+    // Dismissing the reader must not widen a previously chosen scope.
+    if(root!=null&&selected!=null)setRoot(selected);
+  }};
+}
+
 // Search, the reader shortcut and the zoom group belong to one toolbar.
 // Camera actions stay with their renderer: fit a world, or reset card zoom.
-function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,onStep,onReset,fit=false}){
+function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,onStep,onReset,fit=false,dependencies}){
   const bar=parent.createDiv({cls:"mg-overview-toolbar"});
   const search=graphKeywordControl(bar,tr,keyword,onKeyword);
   const actions=bar.createDiv({cls:"mg-controls mg-view-actions"});
+  const scope=dependencies?graphDependencyControl(actions,tr,dependencies):null;
   const focus=onFocus?button(actions,tr("focusNode"),onFocus):null;
   if(focus){focus.addClass("mg-focus-current");focus.disabled=true;}
   button(actions,readerLabel,onRead).addClass("mg-scroll-to-reader");
@@ -13,7 +41,7 @@ function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,on
   const reset=button(zoom,fit?tr("fitView"):"100%",onReset);
   if(fit)reset.setAttribute("title",tr("fitViewHelp"));
   else reset.addClass("mg-zoom-percent");
-  return {bar,search,actions,focus,out,plus,reset};
+  return {bar,search,actions,scope,focus,out,plus,reset};
 }
 function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
   const chapters=filters.createEl("details",{cls:"mg-book-chapters"});
@@ -57,11 +85,11 @@ function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
   const searchIndex=new Map(rankRows.direct.map(({node})=>[node.id,format([overviewFullTitle(node),node.id,node.paper||"",node.path].join("\n"))]));
   function syncTypes(){
     const rows=rankRows[metric];
-    eligible=handlers.hasHiddenTypes()?[]:rows;
+    eligible=handlers.hasRankFilter()?[]:rows;
     if(eligible!==rows){
       let rank=0,lastScore;
       for(const row of rows){
-        if(!handlers.rankTypeVisible(row.node.kind))continue;
+        if(!handlers.rankNodeVisible(row.node))continue;
         if(!eligible.length||row.score!==lastScore)rank=eligible.length+1;
         eligible.push({...row,rank});
         lastScore=row.score;

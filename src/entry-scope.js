@@ -79,23 +79,36 @@ function graphPreviewFresh(plugin,scope){
   const entry=plugin.cache.get(scope.path);
   return entry?.mtime===scope.mtime&&entry?.size===scope.size;
 }
+// Only a deliberate click can consult the index. A hot Reading mirror can
+// already contain new edges while the saved node still has the same ID.
+async function graphDependencyIndex(plugin,scope,current,hotSource=null){
+  const index=current()?await plugin.getLatestIndex(current):null;
+  if(!index||index!==plugin.snapshot||!current()||!graphPreviewFresh(plugin,scope))return null;
+  const {path}=scope,witnesses=plugin.graphRefresh.witnesses;
+  if(witnesses.sourceConfirmed(path,plugin.cache.get(path),hotSource))return index;
+  const saved=await plugin.app.vault.cachedRead(plugin.app.workspace.getActiveFile());
+  if(!current()||index!==plugin.snapshot||!graphPreviewFresh(plugin,scope))return null;
+  if(typeof saved!=="string"||hotSource!==null&&saved!==hotSource||!witnesses.matchesSaved(path,saved))
+    throw Error(graphText(plugin.settings,"dependencySaveFirst"));
+  return index;
+}
 function graphPreviewPick(plugin,scope,n){
   if(!plugin.graphWindows)return;
   const current=plugin.snapshot?.nodes.get(n.id);
-  if(!graphPreviewFresh(plugin,scope)||!current||current.path!==scope.path||
+  if(!graphPreviewFresh(plugin,scope)||!current||current.path!==scope.path||plugin.snapshot.duplicates.has(n.id)||
      current.anchor!==n.anchor||current.title!==n.title){
     new Notice(graphText(plugin.settings,"graphEntryChanged"));return;
   }
-  plugin.graphWindows.node(n.id);
+  plugin.graphWindows.node(n.id,scope.dependencies?"before":"all");
 }
-async function graphPreviewHere(plugin){
+async function graphPreviewHere(plugin,dependencyScope=null){
   const {workspace}=plugin.app,file=workspace.getActiveFile();
   if(file?.extension!=="md"){new Notice(graphText(plugin.settings,"openNoteFirst"));return;}
-  const scope=graphEntryScope(plugin,file);
+  const scope=dependencyScope?{...dependencyScope,dependencies:true}:graphEntryScope(plugin,file);
   const valid=()=>graphEntryCurrent(plugin,scope);
-  const index=await plugin.getLatestIndex(valid);
+  const index=dependencyScope?await graphDependencyIndex(plugin,scope,valid):await plugin.getLatestIndex(valid);
   if(!plugin.graphWindows||graphEntryToken(plugin.graphWindows)!==scope.windowKey)return;
-  if(!index||!valid()||plugin.snapshotGeneration!==plugin.generation){
+  if(!index||index!==plugin.snapshot||!valid()||plugin.snapshotGeneration!==plugin.generation){
     new Notice(graphText(plugin.settings,"graphEntryChanged"));return;
   }
   const view=workspace.activeLeaf?.view,owner=workspace.activeEditor||view;
@@ -112,7 +125,7 @@ async function graphPreviewHere(plugin){
   }
   if(!here.length){new Notice(graphText(plugin.settings,"graphPreviewEmpty"));return;}
   if(!graphPreviewFresh(plugin,scope)){new Notice(graphText(plugin.settings,"graphEntryChanged"));return;}
-  if(here[0].paper){plugin.openQuickGraph({...scope,paper:here[0].paper});return;}
+  if(!scope.dependencies&&here[0].paper){plugin.openQuickGraph({...scope,paper:here[0].paper});return;}
   if(here.length===1){graphPreviewPick(plugin,scope,here[0]);return;}
   new GraphNodePreviewPicker(plugin,here,scope).open();
 }

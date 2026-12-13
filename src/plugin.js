@@ -97,6 +97,7 @@ class MathGraphPrototype extends Plugin {
       return;
     }
     try{
+      if(action.kind==="dependencies"){await graphPreviewHere(this,action.scope);return;}
       if(action.kind==="note"||action.kind==="neighborhood"){await this.launchNoteGraph(action.kind,file);return;}
       if(action.kind==="paper"||action.kind==="cross"){await this.openPaperView(action.paper,path,action.kind);return;}
       if(action.kind==="book"){this.chooseBookScope(file,book);return;}
@@ -116,6 +117,26 @@ class MathGraphPrototype extends Plugin {
       }
       this.graphWindows?.node(node.id);
     }catch(e){if(valid())new Notice(graphText(this.settings,"nodeOpenFail")+(e?.message??String(e)));}
+  }
+  async openReadingNodeDependencies(id,path,isSourceCurrent,hotSource=null){
+    const owner=this.graphWindows,ws=this.app.workspace,file=ws.getActiveFile();
+    if(!owner||file?.extension!=="md"||file.path!==path||typeof isSourceCurrent!=="function")return;
+    const scope={...graphEntryScope(this,file),dependencies:true};
+    const current=()=>graphEntryCurrent(this,scope)&&ws.activeLeaf?.view?.file===file&&
+      ws.activeLeaf.view.getMode?.()==="preview"&&isSourceCurrent();
+    try{
+      if(!current())return;
+      const index=await graphDependencyIndex(this,scope,current,hotSource);
+      if(owner!==this.graphWindows)return;
+      if(!index||index!==this.snapshot||!current()||!graphPreviewFresh(this,scope)){
+        new Notice(graphText(this.settings,"graphEntryChanged"));return;
+      }
+      const node=index.nodes.get(id);
+      if(!node||node.path!==path||index.duplicates.has(id)){
+        new Notice(graphText(this.settings,index.duplicates.has(id)?"nodeDuplicate":"graphEntryChanged"));return;
+      }
+      owner.node(id,"before");
+    }catch(e){if(owner===this.graphWindows)new Notice(graphText(this.settings,"nodeOpenFail")+(e?.message??String(e)));}
   }
   launchPaper(scope){
     const owner=this.graphWindows;

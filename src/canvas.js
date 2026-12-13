@@ -58,6 +58,52 @@ function graphArrow(ctx,x,y,nx,ny,size=7){
   ctx.lineTo(x-nx*size+ny*size*.48,y-ny*size-nx*size*.48);
   ctx.closePath();
 }
+// Capture retargets pointerup to the stage, even over a card. Hit-test both
+// ends against existing, visible Canvas geometry only on an otherwise valid tap.
+function graphBlankTap(ev,press,stage,layer,canvas,scale,edges){
+  if(!press||ev.button!==0||ev.target!==stage||ev.isPrimary===false||
+    Math.hypot(ev.clientX-press.x,ev.clientY-press.y)>=(ev.pointerType==="touch"?7:4))return false;
+  const doc=stage.ownerDocument;
+  if(doc.elementFromPoint&&doc.elementFromPoint(ev.clientX,ev.clientY)!==stage)return false;
+  if(!edges.length)return true;
+  const ctx=canvas.getContext?.("2d");
+  if(!ctx||!scale)return true;
+  const {left,top}=layer.getBoundingClientRect();
+  const x=(ev.clientX-left)/scale,y=(ev.clientY-top)/scale;
+  const sx=(press.x-left)/scale,sy=(press.y-top)/scale;
+  const area={left:Math.min(x,sx),right:Math.max(x,sx),top:Math.min(y,sy),bottom:Math.max(y,sy)};
+  const pad=Math.max(8,1.5/scale);
+  let lines,tips;
+  for(const e of edges){
+    // Endpoints can bound a straight line and its arrow, but not a Bézier.
+    if(!e.start&&!visibleSegment(e.x1,e.y1,e.x2,e.y2,area,pad))continue;
+    lines??=new doc.defaultView.Path2D();
+    tips??=new doc.defaultView.Path2D();
+    if(e.start){
+      lines.moveTo(...e.start);
+      for(const c of e.curves)if(c.length===2)lines.lineTo(...c);else lines.bezierCurveTo(...c);
+      if(hasRelationArrow(e.kind))graphArrow(tips,...e.end,e.nx,e.ny,8);
+    }else{
+      lines.moveTo(e.x1,e.y1);lines.lineTo(e.x2,e.y2);
+      if(hasRelationArrow(e.e.kind))graphArrow(tips,e.x2,e.y2,e.nx,e.ny);
+    }
+  }
+  if(!lines)return true;
+  ctx.save();
+  try{
+    ctx.resetTransform();ctx.lineWidth=Math.max(2.8,3/scale);ctx.setLineDash([]);
+    const hit=(px,py)=>ctx.isPointInStroke(lines,px,py)||ctx.isPointInPath(tips,px,py);
+    return !hit(x,y)&&(x===sx&&y===sy||!hit(sx,sy));
+  }finally{ctx.restore();}
+}
+function graphSelectionEscape(ev,stage){
+  const doc=stage.ownerDocument;
+  if(ev.key!=="Escape"||ev.defaultPrevented||ev.repeat||graphCompositionKey(ev)||
+     ev.ctrlKey||ev.altKey||ev.metaKey||ev.shiftKey||doc.fullscreenElement||
+     fullscreenGraphOwners.has(doc)||stage.closest?.(".modal, [role=dialog]"))return false;
+  if(!stage.contains(ev.target)&&!ev.target?.closest?.(".mg-dependency-scope"))return false;
+  ev.preventDefault();ev.stopPropagation();return true;
+}
 function visibleSegment(x1,y1,x2,y2,v,pad=10){
   const left=v.left-pad,right=v.right+pad,top=v.top-pad,bottom=v.bottom+pad;
   if(Math.max(x1,x2)<left||Math.min(x1,x2)>right||Math.max(y1,y2)<top||Math.min(y1,y2)>bottom)return false;

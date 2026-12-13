@@ -135,6 +135,10 @@ The sample already has `paper_id: demo-dinner-at-seven`. You don’t need this p
 
 </details>
 
+In a result graph, select a node and turn on **Dependencies only** to follow its direct and indirect proof prerequisites within the current graph. The node positions and zoom stay in place, and auxiliary references are not included. Clicking blank space clears the selected node and its reading panel without changing which part of the graph is shown. Turn the filter off to see the full graph again.
+
+To open a specific result without embedding a graph, choose **Node dependencies in this note…** from the Graph menu and select its title. In Reading view, you can also opt in to **Show dependency button in Reading view**. With range frames on, the margin button appears for the currently hovered marked passage when it can be identified and there is room. The menu also works with frames off.
+
 ## When the graph and the note look different
 
 **Why is there an arrow but no wiki link?** Graph relationships use IDs stored in paired HTML comments around each passage. A native block anchor is for linking to a specific block. When automatic insertion is on, the plugin reuses a verified anchor or adds one if safe. It won’t duplicate an existing matching link. If it can’t safely place the link or verify the anchor, you can still record the relationship alone.

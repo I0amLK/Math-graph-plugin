@@ -42,6 +42,11 @@ class MathGraphSettingsTab extends PluginSettingTab{
         try{await save(s=>({...s,readingFrames:enabled}));}
         catch(e){if(!current())return;t.setValue(plugin.settings.readingFrames!==false);new Notice(tr("graphSettingsSaveFail")+e.message);}
       }));
+    new Setting(el).setName(tr("readingDependencyButton")).setDesc(tr("readingDependencyButtonHelp"))
+      .addToggle(t=>t.setValue(settings.readingDependencyButton===true).onChange(async enabled=>{
+        try{await save(s=>({...s,readingDependencyButton:enabled}));}
+        catch(e){if(!current())return;t.setValue(plugin.settings.readingDependencyButton===true);new Notice(tr("graphSettingsSaveFail")+e.message);}
+      }));
     new Setting(el).setName(tr("graphPreview")).setDesc(tr("previewHelp"))
       .addButton(b=>b.setButtonText(tr("previewButton")).onClick(()=>{
         if(current())void plugin.openSettingsPreview().catch(e=>current()&&new Notice(tr("previewFail")+e.message));
@@ -170,7 +175,7 @@ class GraphScopedPicker extends FuzzySuggestModal{
   }
 }
 class GraphNodePreviewPicker extends GraphScopedPicker{
-  constructor(plugin,nodes,scope){super(plugin);this.scope=scope;this.nodes=nodes.map(graphSourceCard);this.setPlaceholder(graphText(plugin.settings,"chooseNode"));}
+  constructor(plugin,nodes,scope){super(plugin);this.scope=scope;this.nodes=nodes.map(graphSourceCard);this.setPlaceholder(graphText(plugin.settings,scope.dependencies?"chooseDependencyNode":"chooseNode"));}
   getItems(){return this.nodes;}
   getItemText(n){return n.title+" · "+n.id;}
   commitGraphChoice(n){if(this.nodes.includes(n))graphPreviewPick(this.plugin,this.scope,n);}
