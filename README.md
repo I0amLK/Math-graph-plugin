@@ -26,6 +26,8 @@ For manual installation, download `main.js`, `manifest.json` and `styles.css` fr
 
 For English commands, go to **Settings → Math Dependency Prototype → 界面语言 (Interface language)** and choose **English**. The default is Simplified Chinese. Reopen any existing graphs after switching. Open the command palette with `Cmd+P` on macOS or `Ctrl+P` on Windows/Linux.
 
+**Local indexing.** Opening or restoring a graph, marking a passage or querying the API can trigger the first index build after the plugin loads. The plugin reads all Markdown files in the vault to find dependencies across notes and detect duplicate node IDs, even for a single-note view. This can take time in a large vault. Ordinary edits update only the affected files in the index. The plugin never uploads your notes.
+
 ## Try the example
 
 ![Illustration of four dinner tasks, with two solid prerequisites and a dashed optional reference](examples/readme/dinner-at-seven.png)
