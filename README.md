@@ -47,7 +47,7 @@ Start in an empty note. If you also loaded the example, choose targets **from yo
 
 In plugin settings, open **Node types → Manage types → Add type**. Enter `task` as **Type key**, `Task` as **Display name** and choose blue (`#2563EB`) as **Color**. Click **Save**. If `task` exists, edit it instead.
 
-This gives you a reusable choice in the type picker and colors those nodes in the graph. It does **not** create a task. For math, you can skip setup and use the built-in **Lemma** and **Theorem** types.
+This adds **Task** to the type picker. The same blue identifies tasks in the graph and in Reading view. It does **not** create a task. For math, you can skip setup and use the built-in **Lemma** and **Theorem** types.
 
 ### 2. Mark the four tasks
 
@@ -66,6 +66,8 @@ Serve dinner
 In Editing view, select the full **Cook pasta** paragraph. Right-click **Create node or adjust range** and choose **Task · task**. Repeat for each remaining task separately. Leave the heading out.
 
 **One frame is one node.** The plugin generates an ID and derives the title from the first line. You don’t fill in a node form or add a native block anchor (`^…`). Run **Open current note graph** now: you should see **four nodes and no edges**.
+
+Switch to Reading view. By default, each task has a blue outline and a light blue tint. In the editor, the frames stay gray.
 
 A statement can span multiple paragraphs and complete display equations. Begin with text, include each formula in full and keep a separate proof outside. To resize a frame, select the desired complete paragraphs overlapping just that frame and run the same command. Its ID and relationships stay the same.
 
@@ -105,10 +107,12 @@ With no selection, **Create node or adjust range** opens the same picker. Use a 
 
 | Setting | What changes |
 | --- | --- |
-| **Node types → Manage types** | Rename or recolor a type in the graph. The stored key stays the same. Removing its display override doesn’t delete existing tasks. |
+| **Node types → Manage types** | Rename a type or choose its color for graph nodes and Reading view frames. The stored key stays the same. Removing its display override doesn’t delete existing tasks. |
 | **Connection names → Edit names** | Try **Direct dependency** → “Required step” and **Note / comparison** → “Optional”. These are display labels only. The relationship picker, arrows and counts stay the same. |
 | **Insert a wiki link when adding a relationship** | On by default. Off means graph records only, with no new body link or native anchor. Existing links stay in place. |
-| **Show range frames in Reading view** | On by default. The reading outline follows the theme. The editor frame stays gray. Toggling it doesn’t change the graph or your text. |
+| **Show range frames in Reading view** | On by default. Turn it off to hide both the outline and the fill. This leaves the gray editor frames, note text and graph unchanged. |
+| **Show range fill in Reading view** | On by default. Turn it off to keep just the outline. The fill follows the node type, so lemmas and theorems can have different tints. |
+| **Show dependency button in Reading view** | Off by default. Hover over a marked passage, then click the margin button to see its prerequisites. It appears only when frames are on, the passage can be identified and there is enough room. |
 | **Graph preview → Preview graph** | Opens the paper graph if the current note has marked nodes and a `paper_id`. Otherwise it opens the only node or lets you pick one from this note. |
 | **Math preset → Apply** | Sets math labels for dependencies and examples, preserving custom names. **Recognize math types from headings** is a separate fallback for missing types. A heading alone never creates a node. |
 
@@ -135,11 +139,13 @@ The sample already has `paper_id: demo-dinner-at-seven`. You don’t need this p
 
 </details>
 
-In a result graph, select a node and turn on **Dependencies only** to follow its direct and indirect proof prerequisites within the current graph. The node positions and zoom stay in place, and auxiliary references are not included. Clicking blank space clears the selected node and its reading panel without changing which part of the graph is shown. Turn the filter off to see the full graph again.
+In a result graph, select a node and choose **Dependencies only** to follow its direct and indirect proof prerequisites within the current graph. The node positions and zoom stay in place, and auxiliary references are not included. Clicking blank space clears the selected node and its reading panel without changing which part of the graph is shown. Choose **Full graph** to restore the original view.
 
-To open a specific result without embedding a graph, choose **Node dependencies in this note…** from the Graph menu and select its title. In Reading view, you can also opt in to **Show dependency button in Reading view**. With range frames on, the margin button appears for the currently hovered marked passage when it can be identified and there is room. The menu also works with frames off.
+Choose **Graph → Node dependencies in this note…** to see a result’s direct prerequisites. A single valid node opens directly. If there are several, choose by title and ID. This menu works even when the reading frames are off.
 
 ## When the graph and the note look different
+
+**Why do I see an outline but no fill?** If your system uses forced colors or requests a different contrast level, the plugin draws the outline without the fill. Some themes place an opaque background over the fill. You can turn off **Show range fill in Reading view** to use outlines alone.
 
 **Why is there an arrow but no wiki link?** Graph relationships use IDs stored in paired HTML comments around each passage. A native block anchor is for linking to a specific block. When automatic insertion is on, the plugin reuses a verified anchor or adds one if safe. It won’t duplicate an existing matching link. If it can’t safely place the link or verify the anchor, you can still record the relationship alone.
 
@@ -149,4 +155,8 @@ To open a specific result without embedding a graph, choose **Node dependencies 
 
 **The gray frame returned after Redo but Reading view is missing it.** This is a known issue in the 0.8 series. Close and reopen that note. Don’t create a second node to restore the outline.
 
-The plugin works locally. [AI Skill and record format](skills/math-graph-obsidian/SKILL.md) · [MIT license](LICENSE)
+## How the plugin reads your vault
+
+To find dependencies across notes, the plugin asks Obsidian for the list of Markdown files in your vault when it needs to build or refresh the index. It reads those notes on the first build and normally checks only changed files afterward. The plugin processes your notes on your device and does not upload them.
+
+[AI Skill and record format](skills/math-graph-obsidian/SKILL.md) · [MIT license](LICENSE)

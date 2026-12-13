@@ -215,6 +215,8 @@ const GRAPH_MESSAGES=Object.freeze({
   readingDependencyButtonHelp:["仅在阅读模式能定位范围框时，悬停在框内才会显示。关闭范围框或页边空间不足时，仍可使用关系图菜单。","Hover over a mapped range in Reading view to see the button. If frames are off or the margin is too narrow, use the Graph menu."],
   readingDependencyOpen:["查看此处依赖","View prerequisites"],
   readingFrames:["阅读模式显示范围框","Show range frames in Reading view"],
+  readingRangeFill:["阅读模式显示范围底色","Show range fill in Reading view"],
+  readingRangeFillHelp:["按节点类型为阅读范围框添加浅色底纹。若主题遮挡底色，关闭此项即可只保留边框。","Tint Reading view frames by node type. If your theme covers the fill, turn this off to keep just the outline."],
   readingFramesHelp:["仅影响阅读模式，不改变编辑框或正文。重新开启后，切换到阅读模式即可查看。","This does not change editor frames or your notes. Switch to Reading view again to see re-enabled frames."],
   framesUnavailable:["范围框未能启动，关系图仍可使用。","Range frames could not start. Graphs are still available."],
   insertRelationshipWiki:["添加关系时同时插入正文双链","Insert a wiki link when adding a relationship"],
@@ -478,7 +480,7 @@ function normalizeGraphSettings(raw){
   const defaults=Array.isArray(raw?.mathRelationLabels)?raw.mathRelationLabels:raw?.preset==="math"?Object.keys(MATH_RELATION_LABELS):[];
   const mathRelationLabels=Object.keys(MATH_RELATION_LABELS).filter(key=>defaults.includes(key)&&!Object.hasOwn(relationshipLabels,key));
   const nodeTemplates=graphTemplateRecords(raw?.nodeTemplates);
-  return {...(nodeTemplates.length?{nodeTemplates}:{}),language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels,insertRelationshipWiki:raw?.insertRelationshipWiki!==false,readingFrames:raw?.readingFrames!==false,readingDependencyButton:raw?.readingDependencyButton===true};
+  return {...(nodeTemplates.length?{nodeTemplates}:{}),language,inferMathHeadings:recognizesMathHeadings(raw),nodeKinds,relationshipLabels,mathRelationLabels,insertRelationshipWiki:raw?.insertRelationshipWiki!==false,readingFrames:raw?.readingFrames!==false,readingRangeFill:raw?.readingRangeFill!==false,readingDependencyButton:raw?.readingDependencyButton===true};
 }
 function applyMathPreset(settings){
   return normalizeGraphSettings({...settings,mathRelationLabels:Object.keys(MATH_RELATION_LABELS)});
@@ -6363,6 +6365,9 @@ class QuickGraphModal extends Modal{
 }
 class MathGraphSettingsTab extends PluginSettingTab{
   constructor(plugin){super(plugin.app,plugin);this.plugin=plugin;this.owner=plugin.graphWindows;}
+  // Keep only the last requested value per key across settings tab changes.
+  readingPending={};
+  hide(){this.readingToggles=null;}
   display(){
     const plugin=this.plugin,current=()=>this.owner!==null&&this.owner===plugin.graphWindows;
     if(!current())return;
@@ -6400,16 +6405,23 @@ class MathGraphSettingsTab extends PluginSettingTab{
           catch(e){if(!current())return;t.setValue(plugin.settings.insertRelationshipWiki!==false);new Notice(tr("graphSettingsSaveFail")+e.message);}
         });
       });
-    new Setting(el).setName(tr("readingFrames")).setDesc(tr("readingFramesHelp"))
-      .addToggle(t=>t.setValue(settings.readingFrames!==false).onChange(async enabled=>{
-        try{await save(s=>({...s,readingFrames:enabled}));}
-        catch(e){if(!current())return;t.setValue(plugin.settings.readingFrames!==false);new Notice(tr("graphSettingsSaveFail")+e.message);}
-      }));
-    new Setting(el).setName(tr("readingDependencyButton")).setDesc(tr("readingDependencyButtonHelp"))
-      .addToggle(t=>t.setValue(settings.readingDependencyButton===true).onChange(async enabled=>{
-        try{await save(s=>({...s,readingDependencyButton:enabled}));}
-        catch(e){if(!current())return;t.setValue(plugin.settings.readingDependencyButton===true);new Notice(tr("graphSettingsSaveFail")+e.message);}
-      }));
+    const pending=this.readingPending;
+    this.readingToggles={};
+    for(const key of ["readingFrames","readingRangeFill","readingDependencyButton"]){
+      new Setting(el).setName(tr(key)).setDesc(tr(key+"Help")).addToggle(t=>{
+        this.readingToggles[key]=t;
+        t.setValue(pending[key]?.enabled??settings[key]).onChange(async enabled=>{
+          if(!current()||this.readingToggles?.[key]!==t)return;
+          if(!pending[key]&&enabled===plugin.settings[key])return; // Host echoes setValue on rollback.
+          const request=pending[key]={enabled};
+          try{await save(s=>({...s,[key]:enabled}));}
+          catch(e){if(current()&&pending[key]===request)new Notice(graphText(plugin.settings,"graphSettingsSaveFail")+e.message);}
+          if(pending[key]!==request)return;
+          delete pending[key];
+          if(current())this.readingToggles?.[key]?.setValue(plugin.settings[key]);
+        });
+      });
+    }
     new Setting(el).setName(tr("graphPreview")).setDesc(tr("previewHelp"))
       .addButton(b=>b.setButtonText(tr("previewButton")).onClick(()=>{
         if(current())void plugin.openSettingsPreview().catch(e=>current()&&new Notice(tr("previewFail")+e.message));
@@ -8992,9 +9004,16 @@ function newReadingSession(shared){
     }};
     for(const [el,name,fn] of events)el.addEventListener(name,fn);
   }
+  function syncFill(anchor){
+    const fill=plugin.settings.readingRangeFill===false?"off":"on";
+    if(anchor.dataset.mgFill!==fill)anchor.dataset.mgFill=fill;
+  }
   function refreshSettings(){
     refreshPalette();
-    for(const channel of sources.values())for(const page of channel.pages)syncAction(page);
+    for(const channel of sources.values())for(const page of channel.pages){
+      if(page.anchor)syncFill(page.anchor);
+      syncAction(page);
+    }
   }
   function resetInk(page) {
     page.action?.dispose();
@@ -9083,6 +9102,7 @@ function newReadingSession(shared){
       page.anchor=root.ownerDocument.createElement("div");
       page.anchor.className="mg-reading-range-anchor";
       page.anchor.style.cssText=palette;
+      syncFill(page.anchor);
       page.anchor.setAttribute("aria-hidden","true");
       page.layer=root.ownerDocument.createElement("div");
       page.layer.className="mg-reading-range-layer";
