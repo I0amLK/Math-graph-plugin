@@ -662,9 +662,16 @@ function newReadingSession(shared){
     }};
     for(const [el,name,fn] of events)el.addEventListener(name,fn);
   }
+  function syncFill(anchor){
+    const fill=plugin.settings.readingRangeFill===false?"off":"on";
+    if(anchor.dataset.mgFill!==fill)anchor.dataset.mgFill=fill;
+  }
   function refreshSettings(){
     refreshPalette();
-    for(const channel of sources.values())for(const page of channel.pages)syncAction(page);
+    for(const channel of sources.values())for(const page of channel.pages){
+      if(page.anchor)syncFill(page.anchor);
+      syncAction(page);
+    }
   }
   function resetInk(page) {
     page.action?.dispose();
@@ -753,6 +760,7 @@ function newReadingSession(shared){
       page.anchor=root.ownerDocument.createElement("div");
       page.anchor.className="mg-reading-range-anchor";
       page.anchor.style.cssText=palette;
+      syncFill(page.anchor);
       page.anchor.setAttribute("aria-hidden","true");
       page.layer=root.ownerDocument.createElement("div");
       page.layer.className="mg-reading-range-layer";

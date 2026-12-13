@@ -1,5 +1,8 @@
 class MathGraphSettingsTab extends PluginSettingTab{
   constructor(plugin){super(plugin.app,plugin);this.plugin=plugin;this.owner=plugin.graphWindows;}
+  // Keep only the last requested value per key across settings tab changes.
+  readingPending={};
+  hide(){this.readingToggles=null;}
   display(){
     const plugin=this.plugin,current=()=>this.owner!==null&&this.owner===plugin.graphWindows;
     if(!current())return;
@@ -37,16 +40,23 @@ class MathGraphSettingsTab extends PluginSettingTab{
           catch(e){if(!current())return;t.setValue(plugin.settings.insertRelationshipWiki!==false);new Notice(tr("graphSettingsSaveFail")+e.message);}
         });
       });
-    new Setting(el).setName(tr("readingFrames")).setDesc(tr("readingFramesHelp"))
-      .addToggle(t=>t.setValue(settings.readingFrames!==false).onChange(async enabled=>{
-        try{await save(s=>({...s,readingFrames:enabled}));}
-        catch(e){if(!current())return;t.setValue(plugin.settings.readingFrames!==false);new Notice(tr("graphSettingsSaveFail")+e.message);}
-      }));
-    new Setting(el).setName(tr("readingDependencyButton")).setDesc(tr("readingDependencyButtonHelp"))
-      .addToggle(t=>t.setValue(settings.readingDependencyButton===true).onChange(async enabled=>{
-        try{await save(s=>({...s,readingDependencyButton:enabled}));}
-        catch(e){if(!current())return;t.setValue(plugin.settings.readingDependencyButton===true);new Notice(tr("graphSettingsSaveFail")+e.message);}
-      }));
+    const pending=this.readingPending;
+    this.readingToggles={};
+    for(const key of ["readingFrames","readingRangeFill","readingDependencyButton"]){
+      new Setting(el).setName(tr(key)).setDesc(tr(key+"Help")).addToggle(t=>{
+        this.readingToggles[key]=t;
+        t.setValue(pending[key]?.enabled??settings[key]).onChange(async enabled=>{
+          if(!current()||this.readingToggles?.[key]!==t)return;
+          if(!pending[key]&&enabled===plugin.settings[key])return; // Host echoes setValue on rollback.
+          const request=pending[key]={enabled};
+          try{await save(s=>({...s,[key]:enabled}));}
+          catch(e){if(current()&&pending[key]===request)new Notice(graphText(plugin.settings,"graphSettingsSaveFail")+e.message);}
+          if(pending[key]!==request)return;
+          delete pending[key];
+          if(current())this.readingToggles?.[key]?.setValue(plugin.settings[key]);
+        });
+      });
+    }
     new Setting(el).setName(tr("graphPreview")).setDesc(tr("previewHelp"))
       .addButton(b=>b.setButtonText(tr("previewButton")).onClick(()=>{
         if(current())void plugin.openSettingsPreview().catch(e=>current()&&new Notice(tr("previewFail")+e.message));

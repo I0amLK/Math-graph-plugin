@@ -215,6 +215,8 @@ const GRAPH_MESSAGES=Object.freeze({
   readingDependencyButtonHelp:["仅在阅读模式能定位范围框时，悬停在框内才会显示。关闭范围框或页边空间不足时，仍可使用关系图菜单。","Hover over a mapped range in Reading view to see the button. If frames are off or the margin is too narrow, use the Graph menu."],
   readingDependencyOpen:["查看此处依赖","View prerequisites"],
   readingFrames:["阅读模式显示范围框","Show range frames in Reading view"],
+  readingRangeFill:["阅读模式显示范围底色","Show range fill in Reading view"],
+  readingRangeFillHelp:["按节点类型为阅读范围框添加浅色底纹。若主题遮挡底色，关闭此项即可只保留边框。","Tint Reading view frames by node type. If your theme covers the fill, turn this off to keep just the outline."],
   readingFramesHelp:["仅影响阅读模式，不改变编辑框或正文。重新开启后，切换到阅读模式即可查看。","This does not change editor frames or your notes. Switch to Reading view again to see re-enabled frames."],
   framesUnavailable:["范围框未能启动，关系图仍可使用。","Range frames could not start. Graphs are still available."],
   insertRelationshipWiki:["添加关系时同时插入正文双链","Insert a wiki link when adding a relationship"],
