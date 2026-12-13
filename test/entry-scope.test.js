@@ -11,7 +11,7 @@ const box=(id,extra={})=>[
 const pair=box("L")+"\nOutside the frames.\n\n"+box("T");
 function mock(t,here=pair,language="en",away=box("Other")){
   const h=host({[note]:here,[other]:away}),{files,app}=h,file=files.get(note);
-  const notices=[],opened=[],pickers=[],counts={getValue:0,reads:0,inventory:0};
+  const notices=[],opened=[],pickers=[],modes=[],counts={getValue:0,reads:0,inventory:0};
   const obs=new Proxy({...api,getAllTags:()=>[],Notice:class{constructor(s){notices.push(s);}},
     FuzzySuggestModal:class{setPlaceholder(){}open(){pickers.push(this);}}},{get:(o,k)=>o[k]||class{}});
   const mod={exports:{}};
@@ -26,7 +26,7 @@ function mock(t,here=pair,language="en",away=box("Other")){
   Object.assign(app.vault,{on(){},getMarkdownFiles(){counts.inventory++;return [...files.values()];},
     cachedRead(f){counts.reads++;return read(f);}});
   Object.assign(p,{app,settings:logic.normalizeGraphSettings({language}),authorEpoch:0,
-    graphWindows:{node(id){opened.push(id);},quick(scope){opened.push("paper:"+scope.paper);}},
+    graphWindows:{node(id,mode="all"){opened.push(id);modes.push(mode);},quick(scope){opened.push("paper:"+scope.paper);}},
     graphLauncherLive:true,register(){},registerEvent(){}});
   p.graphRefresh=logic.installGraphRefresh(p,{...logic,graphText});
   t.after(()=>p.graphRefresh.dispose());
@@ -35,10 +35,61 @@ function mock(t,here=pair,language="en",away=box("Other")){
     const action=logic.graphLauncherActions(ctx).find(a=>a.kind==="node");
     return {ctx,action,run:()=>p.runGraphLauncherAction(ctx,action)};
   };
-  return {p,ws,h,counts,opened,notices,pickers,route,file,owner,editor,
+  const dependencies=(source="ribbon",f=file)=>{
+    const {ctx}=route(source,f),action=logic.graphLauncherActions(ctx).find(a=>a.kind==="dependencies");
+    return action&&(()=>p.runGraphLauncherAction(ctx,action));
+  };
+  return {p,ws,h,counts,opened,notices,pickers,modes,dependencies,route,file,owner,editor,
     active:f=>active=f,change:text=>live=text,mode:v=>mode=v,select:s=>selection=s,
     caret:(line,ch=3)=>pos={line,ch}};
 }
+const paper="---\npaper_id: HERE\n---\n";
+const bare=id=>box(id,{anchor:undefined}).replace(" ^key-"+id,"");
+test("dependency menu is lazy, note-local and independent of native anchors, even with paper_id",async t=>{
+  const m=mock(t,paper+bare("L")+"\n"+bare("T"),"en",paper+bare("S"));
+  m.mode("preview");
+  for(let i=0;i<100;i++)assert(m.dependencies());
+  assert.equal(m.dependencies("file",m.h.files.get(other)),undefined);
+  assert.deepEqual(m.counts,{getValue:0,reads:0,inventory:0});
+  await m.dependencies()();
+  const picker=m.pickers[0];assert.deepEqual(picker.getItems().map(n=>n.id),["L","T"]);
+  picker.onChooseItem(picker.getItems()[1]);
+  assert.deepEqual(m.opened,["T"]);assert.deepEqual(m.modes,["before"]);
+  await m.p.openSettingsPreview();assert.deepEqual(m.opened,["T","paper:HERE"]);
+  const one=mock(t,paper+bare("L"));
+  await one.dependencies()();assert.deepEqual(one.opened,["L"]);assert.equal(one.pickers.length,0);
+  assert.deepEqual(one.modes,["before"]);
+  one.mode("preview");await one.route().run();assert.deepEqual(one.modes,["before","all"]);
+});
+test("dependency menu never adopts a different pane, stale picker or unsaved declaration",async t=>{
+  const m=mock(t),action=m.dependencies();
+  m.ws.activeLeaf={view:m.owner};await action();
+  assert.equal(m.counts.inventory,0);
+  m.change(bare("Other"));await m.dependencies()();assert.equal(m.pickers.length,0);
+  m.change(pair);await m.dependencies()();
+  const picker=m.pickers[0];m.p.authorEpoch++;picker.onChooseItem(picker.getItems()[0]);
+  assert.deepEqual(m.opened,[]);
+});
+test("Reading action opens one indexed node without a picker, never substitutes a missing or duplicate ID",async t=>{
+  const m=mock(t,paper+bare("L")+"\n"+bare("T"),"en",paper+bare("L")+"\n"+bare("S"));
+  m.mode("preview");
+  for(const id of ["L","Q","S","T"])await m.p.openReadingNodeDependencies(id,note,()=>true);
+  assert.deepEqual(m.opened,["T"]);assert.deepEqual(m.modes,["before"]);
+  assert.equal(m.pickers.length,0);assert.equal(m.counts.getValue,0);
+  assert(m.notices.some(s=>s.includes("Duplicate ID")));
+});
+for(const event of ["pane","mode","source","revision","file","unload"])test("Reading dependency rejects delayed "+event,async t=>{
+  const m=mock(t,bare("T"));m.mode("preview");
+  let live=true;
+  const pending=m.p.openReadingNodeDependencies("T",note,()=>live);
+  if(event==="pane")m.ws.activeLeaf={view:m.owner};
+  if(event==="mode")m.mode("source");
+  if(event==="source")live=false;
+  if(event==="revision")m.p.generation++;
+  if(event==="file")m.h.files.set(note,{...m.file});
+  if(event==="unload")m.p.graphWindows=null;
+  await pending;assert.deepEqual(m.opened,[]);
+});
 for(const language of ["en","zh-CN"]){
  for(const [label,here] of [["empty",""],["old","~~~math-dependency\nid: Legacy\n~~~"],
    ["paper without node","---\npaper_id: P\n---\nNo nodes."],["orphan","<!-- math-range:start X -->\nOrphan."]]){
@@ -164,3 +215,29 @@ for (const [why,edit] of [
   assert.equal(m.counts.inventory,1);assert.equal(m.counts.reads,2);
 });
 
+
+test("unsaved split: changing dependencies but keeping the ID rejects both graph routes",async t=>{
+  const text=bare("T"),m=mock(t,text);m.mode("preview");await m.p.getIndex();
+  const witnesses=m.p.graphRefresh.witnesses,editor=witnesses.editor(note),reads=m.counts.reads;
+  let source=text.replace('"kind":"lemma"','"kind":"lemma","depends_on":["Other"]');
+  editor.bind(()=>({length:source.length,*iter(){yield source;}}));
+  const open=()=>m.p.openReadingNodeDependencies("T",note,()=>true,source);
+  await open();await m.dependencies()();
+  assert.deepEqual(m.opened,[]);assert.equal(m.counts.reads,reads+2);
+  assert(m.notices.every(s=>s.includes("Save the note")));
+  source=text;
+  await m.dependencies()();assert.deepEqual(m.opened,["T"]);assert.equal(m.counts.reads,reads+3);
+  witnesses.commit(note,m.p.cache.get(note),text);
+  await open();await m.dependencies()();
+  assert.deepEqual(m.opened,["T","T","T"]);assert.equal(m.counts.reads,reads+3);
+  // A stale hot mirror is not valid just because the editor already agrees.
+  await m.p.openReadingNodeDependencies("T",note,()=>true,text+"!");
+  assert.equal(m.opened.length,3);assert.equal(m.counts.reads,reads+4);
+});
+test("dependency source proof rechecks scope after the one uncertain read",async t=>{
+  const text=bare("T"),m=mock(t,text);m.mode("preview");await m.p.getIndex();
+  let live=true,confirm=0;
+  m.p.app.vault.cachedRead=async f=>{assert.equal(f,m.file);confirm++;live=false;return text;};
+  await m.p.openReadingNodeDependencies("T",note,()=>live,text);
+  assert.equal(confirm,1);assert.deepEqual(m.opened,[]);
+});

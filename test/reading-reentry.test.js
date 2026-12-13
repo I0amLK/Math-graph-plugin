@@ -3,8 +3,9 @@
 // This in-memory host intentionally has no editor mirror or graph index.
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
 const src=fs.readFileSync(require.resolve("../main.js"),"utf8");
-const obs=new Proxy({MarkdownRenderChild:class{}},{get:(obj,key)=>obj[key]||class{}});
-const install=new Function("module","require",src+"\nreturn p=>installRangeFrames(p,MGIndex.rangeGrammar);")({exports:{}},()=>obs);
+const obs=new Proxy({MarkdownRenderChild:class{},setIcon(el,key){el.icon=key;}},{get:(obj,key)=>obj[key]||class{}});
+const {install,updateGraphSettings}=new Function("module","require",src+
+  "\nreturn {install:p=>installRangeFrames(p,MGIndex.rangeGrammar),updateGraphSettings:module.exports.prototype.updateGraphSettings};")({exports:{}},()=>obs);
 const text=(id,body)=>'<!-- math-range:start '+id+' -->\n\n'+body+'\n\n<!-- math-range:end '+id+' {"v":1,"kind":"lemma"} -->';
 const A=text("A","Plain claim."),B=text("B","Other claim."),C=text("C","Third claim."),P="Case.md";
 
@@ -27,10 +28,11 @@ function fixture(t){
   }
   const pane=new Box(),root=new Box(),frag=new Box();root.parentNode=pane;
   const vault={getAbstractFileByPath:path=>path===P?file:null,cachedRead:async()=>{reads++;return source;}};
-  const p={app:{vault},settings:{},register(f){stop=f;},registerMarkdownPostProcessor(f){processor=f;}};
+  const p={app:{vault},settings:{language:"en"},graphWindows:{},updateGraphSettings,saveData:async()=>{},
+    register(f){stop=f;},registerMarkdownPostProcessor(f){processor=f;}};
   const ctl=p.rangeFrames=install(p);
-  const emit=(value,id="doc")=>processor(frag,{sourcePath:P,docId:id,addChild:c=>children.push(c),
-    getSectionInfo:()=>({text:typeof value==="function"?value():value,lineStart:2,lineEnd:2})});
+  const emit=(value,id="doc",el=frag,line=2)=>processor(el,{sourcePath:P,docId:id,addChild:c=>children.push(c),
+    getSectionInfo:()=>({text:typeof value==="function"?value():value,lineStart:line,lineEnd:line})});
   const save=value=>{source=value;ctl.vaultChanged(new Set([P]));};
   const wait=async()=>{await new Promise(r=>setImmediate(r));for(const [key,fn] of jobs){jobs.delete(key);fn();}};
   const confirm=(id,value)=>{
@@ -39,8 +41,39 @@ function fixture(t){
       "mg-reading-range-frame mg-reading-range-top mg-reading-range-bottom");
   };
   t.after(()=>{stop();assert(!jobs.size);assert(children.every(child=>!child.releaseRange));});
-  return {vault,emit,save,wait,confirm,children,ctl,pane,stop,get reads(){return reads;}};
+  return {p,vault,emit,save,wait,confirm,children,ctl,pane,stop,root,frag,doc,file,get reads(){return reads;},get pending(){return jobs.size;}};
 }
+test("Reading uses the verified kind even when only the closing marker changed in a reused section",async t=>{
+  const h=fixture(t);let current=A;
+  h.emit(()=>current);await h.wait();h.confirm("A",A);
+  const box=h.pane.children[0].children[0].children[0];
+  for(const kind of ["claim","theorem","lemma"]){
+    current=A.replace("lemma",kind);h.save(current);await h.wait();
+    h.confirm("A",current);
+    assert.equal(h.pane.children[0].children[0].children[0],box);
+    assert.equal(box.dataset.mgKind,kind);
+    assert(box.style.cssText.includes("var(--mg-reading-kind-"+kind+",var(--mg-reading-kind-unknown))"));
+  }
+  assert.equal(h.reads,4);
+});
+test("Saving and resetting type colors updates mounted Reading overlays without a read, reflow job or child swap",async t=>{
+  const h=fixture(t);h.emit(A);await h.wait();h.confirm("A",A);
+  const anchor=h.pane.children[0],overlay=anchor.children[0],box=overlay.children[0];
+  const defaults=anchor.style.cssText,change=nodeKinds=>h.p.updateGraphSettings(s=>({...s,nodeKinds}));
+  assert.match(defaults,/--mg-reading-kind-lemma:#8b5cf6;/);
+  await change({lemma:{label:"Lemma",color:"#FF0088"},claim:{label:"Claim",color:"#1200ff"},
+    bad:{label:"Not CSS",color:"#ffffff;display:none"}});
+  assert.match(anchor.style.cssText,/--mg-reading-kind-lemma:#ff0088;/);
+  assert.match(anchor.style.cssText,/--mg-reading-kind-claim:#1200ff;/);
+  assert.doesNotMatch(anchor.style.cssText,/display|kind-bad/);
+  h.p.saveData=async()=>{throw Error("disk full");};
+  await assert.rejects(change({}),/disk full/);
+  assert.match(anchor.style.cssText,/--mg-reading-kind-lemma:#ff0088;/);
+  h.p.saveData=async()=>{};
+  await change({});assert.equal(anchor.style.cssText,defaults);
+  assert.equal(h.reads,1);assert.equal(h.pending,0);assert.equal(h.children.length,1);
+  assert.equal(overlay.children[0],box);h.confirm("A",A);
+});
 test("Reading re-enters on the same sizer after unmark/edit/mark, even with equal-length text",async t=>{
   const h=fixture(t);h.emit(A);await h.wait();h.confirm("A",A);
   for(const [id,v] of [["B",B],["A",A],["A",A.replace("Plain","Other")]]){
@@ -202,4 +235,73 @@ test("A new page is not blocked by the last page's unresolved cold read",async t
   assert.equal(h.reads,1);
   finish("Plain claim.");await h.wait();h.confirm("A",A);
   assert.equal(h.children.filter(c=>c.releaseRange).length,1);
+});
+
+async function actionFixture(t,wide=true){
+  const h=fixture(t),{doc,pane,root,frag,file,p}=h,events=new Map(),calls=[];
+  let holder=null,current=A,measured=0;doc.getSelection=()=>null;
+  const fire=(name,target=frag,more={})=>events.get(name)?.({type:name,target,...more});
+  for(const node of [root,pane]){
+    node.addEventListener=(name,fn)=>{assert(!events.has(name));events.set(name,fn);};
+    node.removeEventListener=(name,fn)=>{assert.equal(fn,events.get(name));events.delete(name);};
+  }
+  if(wide)pane.clientWidth=715;
+  const view={getMode:()=>"preview",file,containerEl:pane};
+  p.app.workspace={activeLeaf:{view}};
+  p.openReadingNodeDependencies=(...args)=>calls.push(args);
+  const toggle=on=>p.updateGraphSettings(s=>({...s,readingDependencyButton:on}));
+  h.emit(()=>current);await h.wait();
+  const anchor=pane.children[0];
+  anchor.after=el=>{
+    assert(!holder);holder=el;holder.isConnected=true;
+    holder.remove=()=>{
+      // Simulate synchronous native focusout while detaching a clicked button.
+      assert(holder);holder.isConnected=false;holder=null;fire("focusout",el,{relatedTarget:null});
+    };
+  };
+  const create=doc.createElement;doc.createElement=()=>Object.assign(create(),{isConnected:false});
+  for(const el of [pane,root,frag,anchor]){
+    const measure=el.getBoundingClientRect.bind(el);
+    el.getBoundingClientRect=()=>{measured++;return measure();};
+  }
+  return {...h,events,calls,toggle,fire,view,change:s=>current=s,
+    get control(){return holder?.children[0];},get measured(){return measured;}};
+}
+test("Reading dependency button is opt-in, reuses the painted gutter, and leaves no action after disable",async t=>{
+  const h=await actionFixture(t);
+  assert.equal(h.events.size,0);await h.toggle(true);
+  h.fire("pointerover");const button=h.control;assert.equal(button.title,"View prerequisites");
+  h.fire("pointerover",h.root);assert.equal(button,h.control,"gutter crossing");
+  h.fire("pointerleave");assert(!h.control);
+  h.fire("focusin");assert.equal(button,h.control);
+  button.onclick({button:2});assert.equal(h.calls.length,0);
+  button.onclick({button:0});assert(!h.control);
+  const [[id,path,valid,unverified]]=h.calls;
+  assert.equal(id,"A");assert.equal(path,P);assert(valid());assert.equal(unverified,null);
+  h.fire("pointerover");assert.equal(button,h.control);
+  await h.toggle(false);assert(!valid());assert(!h.control);assert(!button.onclick);
+  assert.equal(h.events.size+h.measured+h.pending,0);assert.equal(h.reads,1);
+});
+test("Reading dependency button rejects selections, other panes, stale owners and unavailable gutters",async t=>{
+  const h=await actionFixture(t);
+  await h.toggle(true);h.fire("pointerover",h.frag,{buttons:1});assert(!h.control);
+  h.doc.getSelection=()=>({isCollapsed:false});h.fire("pointerover");assert(!h.control);
+  h.doc.getSelection=()=>null;h.view.getMode=()=>"source";h.fire("pointerover");assert(!h.control);
+  h.view.getMode=()=>"preview";h.view.containerEl={contains:()=>false};h.fire("pointerover");assert(!h.control);
+  h.view.containerEl=h.pane;h.fire("pointerover");h.change(B);h.control.onclick({button:0});
+  assert.equal(h.calls.length,0);
+  h.ctl.reading(false);assert.equal(h.events.size,0);assert(!h.control);
+  const narrow=await actionFixture(t,false);await narrow.toggle(true);
+  narrow.fire("pointerover");assert(!narrow.control);narrow.stop();assert.equal(narrow.events.size,0);
+});
+
+test("A hidden sibling cannot disable the dependency button on a visible fragment",async t=>{
+  const h=await actionFixture(t),both=A+"\n\n"+B,hidden=h.doc.createElement("div");
+  hidden.isConnected=true;hidden.getClientRects=()=>[];
+  h.root.contains=el=>el===h.root||el===h.frag||el===hidden;
+  h.change(both);h.save(both);h.emit(both);h.emit(both,"doc",hidden,8);await h.wait();
+  const measured=h.measured;
+  await h.toggle(true);h.fire("pointerover",hidden);assert(!h.control);
+  h.fire("pointerover");assert(h.control);h.control.onclick({button:0});
+  assert.equal(h.calls[0][0],"A");assert.equal(h.measured,measured);
 });
