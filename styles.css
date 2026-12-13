@@ -132,7 +132,7 @@
   display: flex; flex-direction: column; gap: .6rem; background: transparent; border-bottom: 0;
 }
 .mg-source-reader .mg-reader-title { display: block; font-size: 1.25em; font-weight: 650; line-height: 1.35; }
-.mg-source-reader .mg-reader-actions { order: -1; align-items: center; margin: 0; column-gap: .6rem; }
+.mg-source-reader .mg-reader-actions { order: -1; align-items: center; margin: 0; gap: 6px .6rem; }
 .mg-source-reader .mg-reader-actions button {
   white-space: normal; padding-inline: .25rem; height: auto; min-height: var(--input-height, 30px);
   margin-inline-start: auto; color: var(--text-accent); box-shadow: none;
@@ -157,7 +157,10 @@
 .mg-source-reader .mg-rendered-excerpt > :first-child { margin-block-start: 0; }
 .mg-source-reader .mg-rendered-excerpt table { width: 100%; }
 .mg-source-reader .mg-rendered-excerpt th { background: var(--background-secondary); }
-@media (pointer:coarse) { .mg-source-reader .mg-reader-actions button { min-height: 44px; } }
+@media (pointer:coarse) {
+  .mg-overview .mg-source-reader .mg-reader-actions { gap: 8px .6rem; }
+  .mg-source-reader .mg-reader-actions button { min-height: 44px; }
+}
 
 .mg-overview-display.mg-overview-dragging .mg-overview-node{opacity:var(--mg-unrelated-opacity)}
 .mg-overview-display.mg-overview-dragging .mg-overview-node.mg-drag-node,
@@ -184,7 +187,10 @@
 
 /* Canvas pixels and the semantic HTML overlay occupy the same CSS viewport. */
 .mg-overview-stage,.mg-local-stage{position:relative}
-.mg-graph>.mg-local-stage{overflow:hidden;overflow:clip}
+.mg-graph>.mg-local-stage{overflow:hidden}
+@supports (overflow:clip) {
+  .mg-graph>.mg-local-stage{overflow:clip}
+}
 .mg-graph.mg-graph-pan-ready>.mg-local-stage{cursor:grab}
 .mg-graph.mg-graph-pan-active>.mg-local-stage{cursor:grabbing;user-select:none}
 .mg-render-canvas{display:block;position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
@@ -274,11 +280,17 @@
 }
 .mg-graph-is-fullscreen>.mg-overview:not([hidden]){display:flex;flex:1 0 auto;min-height:100%;flex-direction:column;margin:0}
 .mg-graph-is-fullscreen .mg-reader-shell{flex:1 0 auto;min-height:0}
-.mg-graph-is-fullscreen .mg-overview-display .mg-overview-stage{height:max(360px,calc(100vh - 12.5rem));height:max(360px,calc(100dvh - 12.5rem));max-height:none}
+.mg-graph-is-fullscreen .mg-overview-display .mg-overview-stage{height:max(360px,calc(100vh - 12.5rem));max-height:none}
 .mg-graph-is-fullscreen .mg-source-reader{max-width:100%}
 .mg-graph-is-fullscreen .mg-reader-body{max-height:min(65dvh,900px)}
 @media(max-width:760px){
-  .mg-graph-is-fullscreen .mg-overview-display .mg-overview-stage{height:max(280px,calc(100vh - 12.5rem));height:max(280px,calc(100dvh - 12.5rem))}
+  .mg-graph-is-fullscreen .mg-overview-display .mg-overview-stage{height:max(280px,calc(100vh - 12.5rem))}
+}
+@supports (height:100dvh) {
+  .mg-graph-is-fullscreen .mg-overview-display .mg-overview-stage{height:max(360px,calc(100dvh - 12.5rem))}
+  @media(max-width:760px){
+    .mg-graph-is-fullscreen .mg-overview-display .mg-overview-stage{height:max(280px,calc(100dvh - 12.5rem))}
+  }
 }
 
 /* The keyword filter is collapsed by default, with active results and clear always visible. */
@@ -337,7 +349,7 @@
   --mg-reading-range-basis: black;
   --mg-reading-range-stroke: var(--mg-reading-range-ink, var(--mg-reading-range-basis));
   border-inline: 1px solid var(--mg-reading-range-stroke);
-  background: var(--mg-reading-range-fill, transparent);
+  background: transparent;
 }
 .theme-dark .markdown-preview-view .mg-reading-range-frame {
   --mg-reading-range-basis: white;
@@ -359,4 +371,28 @@
 .markdown-preview-view .mg-reading-range-frame.mg-reading-range-bottom {
   border-block-end: 1px solid var(--mg-reading-range-stroke);
   border-end-start-radius: 6px; border-end-end-radius: 6px;
+}
+
+/* Keep the native sizer untouched. Only our sibling ink shares the
+   preview stacking context: the fill goes below text, the border above.
+   The outline-only setting restores the original stacking order. */
+@supports (color: color-mix(in srgb, black, transparent)) and selector(:has(> .mg-reading-range-anchor[data-mg-fill="on"])) {
+  @media (prefers-contrast: no-preference) and (forced-colors: none) {
+    .markdown-preview-view:has(> .mg-reading-range-anchor[data-mg-fill="on"]) { isolation: isolate }
+    .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"],
+    .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"] :is(.mg-reading-range-layer,.mg-reading-range-frame) {
+      z-index: auto; transform: none; isolation: auto; opacity: 1;
+      filter: none; contain: none; will-change: auto; mix-blend-mode: normal;
+      /* A theme can stack or clip the ink even with transform: none. */
+      translate: none; rotate: none; scale: none; perspective: none;
+      animation: none; clip-path: none; mask: none; backdrop-filter: none;
+      content-visibility: visible;
+    }
+    .theme-dark .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"] { --mg-reading-tint: 11% }
+    .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"] .mg-reading-range-frame::before {
+      content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+      border-radius: inherit;
+      background: var(--mg-reading-range-fill, color-mix(in srgb, var(--mg-reading-range-ink) var(--mg-reading-tint, 7%), transparent));
+    }
+  }
 }

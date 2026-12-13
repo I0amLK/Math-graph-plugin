@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.4
+
+- Reading view now uses each node type’s color for the outline and a subtle fill. The fill is on by default. Turn off **Show range fill in Reading view** for outlines only, or **Show range frames in Reading view** to hide both. Editor frames stay gray.
+- Open a result’s direct prerequisites from **Graph → Node dependencies in this note…** or the optional Reading view margin button. The button is off by default.
+- Choose **Dependencies only** to follow proof prerequisites in the current graph without moving nodes or changing the zoom. Click blank space to clear the selection without leaving the filtered view.
+- Keep Reading view switches in sync when you change them quickly or reopen settings while a save is pending. If the latest save fails, the switch returns to its last saved value.
+- Use CSS feature checks for graph clipping and full-screen height. Include a lockfile for the build, which requires no third-party npm packages.
+
 ## 0.8.3
 
 - Use one graph appearance and toolbar across note, paper, cross-paper, whole-group, chapter, neighborhood, focused-node, and Bases views.
