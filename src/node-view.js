@@ -59,8 +59,9 @@ class NodeGraphSurface {
     if(this.previous.length||this.onExit)
       button(controls,this.previous.length?tr("backFocus"):this.exitLabel||tr("backOverview"),()=>this.back());
     const g=local.graph;
-    nodeLegend(content,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
-    relationLegend(content,false,settings);
+    const filters=content.createDiv({cls:"mg-overview-filters"});
+    nodeLegend(filters,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
+    relationLegend(filters,false,settings);
     const relationNames=[...new Set(g.edges.map(e=>e[2]||"proof"))].map(kind=>relationshipLabel(kind,settings));
     content.createEl("p",{text:tr("localSummary",{nodes:g.depths.size,edges:g.edges.length,relations:relationNames.length?tr('relationsSummary',{names:relationNames.join(tr('sepList'))}):''})});
     if(this.mode==="related"&&g.edges.length===0)content.createEl("p",{text:tr("noAssociated")});
@@ -70,8 +71,7 @@ class NodeGraphSurface {
     const readerSpace=split.createDiv({cls:"mg-reader-side"});
     this.reader=new SourceReader(this.app,readerSpace,settings);
     const detail=readerSpace.createDiv({cls:"mg-detail"});
-    const readingButton=button(controls,tr("readText"),()=>this.reader.scrollTo());
-    readingButton.addClass("mg-scroll-to-reader");
+    const read=()=>this.reader.scrollTo();
     const show=(readTop=0)=>{
       const id=this.selected,reader=this.reader,n=local.nodes.get(id)||{id,title:id};
       const current=()=>alive()&&this.reader===reader&&this.selected===id;
@@ -93,7 +93,7 @@ class NodeGraphSurface {
         this.clickOrigin={id,selected:this.selected,readTop:this.reader.body.scrollTop};
       }else if(!event||event.detail===0)this.clickOrigin=null;
       this.selected=id; show();
-      if(this.holder)selectDiagram(this.holder,id);
+      diagramPainters.get(this.holder)?.select(id);
     };
     if(g.depths.size<=150 && g.edges.length<=400) {
       const key=JSON.stringify([this.root,this.mode,String(this.limit)]);
@@ -109,8 +109,6 @@ class NodeGraphSurface {
         result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),id=>g.depths.has(id),id=>adjacent.get(id),keywordSettings.context);
         this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result);
       };
-      const zoomTools=graphAttrs(graphCol.createDiv({cls:"mg-controls mg-focus-zoom"}),{role:"group","aria-label":tr("focusZoom")});
-      graphCol.insertBefore(zoomTools,canvas);
       const getPainter=()=>diagramPainters.get(this.holder);
       const adjustZoom=offset=>{
         const p=getPainter();
@@ -118,9 +116,12 @@ class NodeGraphSurface {
         p.zoomTo(offset?p.zoomLevel()+offset:FOCUS_ZOOM_DEFAULT);
         syncZoom();
       };
-      const zoomOut=graphAttrs(button(zoomTools,"−",()=>adjustZoom(-1)),{"aria-label":tr("focusZoomOut"),title:tr("focusZoomOut")});
-      const zoomReset=button(zoomTools,"100%",()=>adjustZoom(0));
-      const zoomIn=graphAttrs(button(zoomTools,"+",()=>adjustZoom(1)),{"aria-label":tr("focusZoomIn"),title:tr("focusZoomIn")});
+      const {bar,actions,search,out:zoomOut,plus:zoomIn,reset:zoomReset}=graphToolbar(content,tr,{
+        keyword:keywordSettings,onKeyword:setResult,readerLabel:tr("readText"),onRead:read,
+        onStep:adjustZoom,onReset:()=>adjustZoom(0)
+      });
+      content.insertBefore(bar,filters);
+      this.keywordControl=search;
       const syncZoom=()=>{
         const zoom=getPainter()?.zoomLevel()??FOCUS_ZOOM_DEFAULT,percent=FOCUS_ZOOM_STEPS[zoom];
         const label=tr("focusZoomReset",{percent});
@@ -133,19 +134,19 @@ class NodeGraphSurface {
         this.diagramKey=JSON.stringify([this.root,this.mode,String(this.limit),this.layoutMode]);
         const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
         restoringCamera=null;
-        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior);
+        this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent);
         if(result)getPainter()?.filter(result);
         syncZoom();
       };
-      layoutSelect(controls,tr,this.layoutMode,value=>{
+      layoutSelect(actions,tr,this.layoutMode,value=>{
         if(alive()&&value!==this.layoutMode&&(value==="overview"||value==="proof")){
           this.layoutMode=value;mountDiagram();
         }
         return this.layoutMode;
       },"mg-focus-layout");
-      this.keywordControl=graphKeywordControl(controls,tr,keywordSettings,setResult,true);
       mountDiagram();setResult();
     } else {
+      button(controls,tr("readText"),read).addClass("mg-scroll-to-reader");
       canvas.createEl("p",{text:tr("tooDense")});
       const ids=[...g.depths.keys()], list=canvas.createDiv(), nav=canvas.createDiv({cls:"mg-controls"});
       let page=0;

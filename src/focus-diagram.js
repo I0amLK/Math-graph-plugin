@@ -65,15 +65,6 @@ function localGeometry(graph,available,settings){
   return {narrow,w,h,width,height,positions,captions,root};
 }
 const diagramPainters=new WeakMap();
-function selectDiagram(holder,id){
-  for(const node of holder.querySelectorAll("[data-node-id]")){
-    const active=node.getAttribute("data-node-id")===id;
-    node.classList.toggle("is-selected",active);
-    node.setAttribute("aria-pressed",String(active));
-  }
-  const painter=diagramPainters.get(holder);
-  if(painter){painter.selected=id;painter.invalidate();}
-}
 function disposeDiagram(holder){
   const painter=diagramPainters.get(holder);
   if(painter){painter.dispose();diagramPainters.delete(holder);}
@@ -109,8 +100,8 @@ function graphKeywordMembership(allMatches,baseVisible,neighbors,context,isFolde
   if(context)for(const id of matches)for(const other of neighbors(id))if(baseVisible(other))visible.add(other);
   return {matches,visible,hidden,folded};
 }
-function graphKeywordControl(parent,tr,settings,apply,compact=false){
-  const root=parent.createDiv({cls:"mg-keyword-tools"+(compact?" mg-keyword-compact":"")});
+function graphKeywordControl(parent,tr,settings,apply){
+  const root=parent.createDiv({cls:"mg-keyword-tools"});
   const details=root.createEl("details",{cls:"mg-keyword-details"});details.open=!!settings.value.trim();
   const summary=details.createEl("summary",{text:tr("keywordFilter")});
   const fields=details.createDiv({cls:"mg-keyword-fields"});
@@ -181,12 +172,12 @@ function organicLocalGeometry(graph,available,settings){
 }
 const FOCUS_ZOOM_STEPS=Object.freeze([75,90,100,125,150,175,200]);
 const FOCUS_ZOOM_DEFAULT=2;
-function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null) {
+function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMode="overview",camera=null,adjacent) {
   const settings=index.settings,tr=graphTranslator(settings);
   const available=Math.round(container.clientWidth||container.getBoundingClientRect().width||600);
   const organic=layoutMode==="overview";
   const {narrow,w,h,width,height,positions,captions,root}=(organic?organicLocalGeometry:localGeometry)(graph,available,settings);
-  const holder=container.createDiv({cls:"mg-graph"+(narrow?" mg-graph-vertical":"")});
+  const holder=container.createDiv({cls:"mg-graph mg-graph-frame"+(narrow?" mg-graph-vertical":"")});
   holder.setAttribute("data-graph-layout",layoutMode);
   const stage=graphAttrs(holder.createDiv({cls:"mg-local-stage"}),{role:"group","aria-label":tr("diagramAria",{label:relationshipLabel("proof",settings)})});
   let zoom=Number.isInteger(camera?.zoom)&&FOCUS_ZOOM_STEPS[camera.zoom]?camera.zoom:FOCUS_ZOOM_DEFAULT;
@@ -258,8 +249,20 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     const length=Math.hypot(end[0]-previous[0],end[1]-previous[1])||1;
     return {a,b,kind,start,curves,end,nx:(end[0]-previous[0])/length,ny:(end[1]-previous[1])/length};
   });
-  const painter={selected,dispose:null,invalidate:null,curves};
-  const cards=new Map();
+  const painter={curves};
+  const cards=new Map(),syncNeighbors=graphNeighbors(holder,cards);
+  let inspected=null,hover=null,focused=null,filter=null;
+  function inspect(){
+    const id=[hover,focused,selected].find(key=>cards.has(key)&&!cards.get(key).hidden)??null;
+    if(inspected===id)return;
+    cards.get(inspected)?.classList.remove("mg-inspected");
+    inspected=id;
+    cards.get(id)?.classList.add("mg-inspected");
+    const near=new Set(id?[id]:[]);
+    if(id)for(const key of adjacent.get(id)||[])near.add(key);
+    syncNeighbors(near);
+    canvas.invalidate();
+  }
   const canvas=createGraphCanvas(stage,()=>{
     const scale=worldScale()||1;
     layer.style.transform="scale("+scale+")";
@@ -271,10 +274,10 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     ctx.save();
     for(const active of [false,true])for(const entry of painter.curves){
       const {a,b,kind,start,curves,end,nx,ny}=entry;
-      if((a===painter.selected||b===painter.selected)!==active)continue;
+      if((a===inspected||b===inspected)!==active)continue;
       ctx.strokeStyle=ctx.fillStyle=kind?colors.aux:colors.proof;
-      ctx.lineWidth=active?2.15:1.6;ctx.globalAlpha=kind&&!active ? .78 : 1;
-      ctx.setLineDash(kind?[5,4]:[]);ctx.beginPath();ctx.moveTo(...start);
+      ctx.lineWidth=active?2.2:1.75;ctx.globalAlpha=graphLineOpacity(colors,kind,active,inspected);
+      ctx.setLineDash(kind?OVERVIEW_DASH.aux:OVERVIEW_DASH.solid);ctx.beginPath();ctx.moveTo(...start);
       for(const values of curves)if(values.length===2)ctx.lineTo(...values);else ctx.bezierCurveTo(...values);
       ctx.stroke();
       if(hasRelationArrow(kind)){ctx.beginPath();graphArrow(ctx,end[0],end[1],nx,ny,8);ctx.fill();}
@@ -288,7 +291,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   for(const [id,p] of positions){
     const node=index.nodes.get(id),title=node?.title||id,missing=!node,active=id===selected;
     const type=nodeKind(node,settings),info=nodeKindInfo(type,settings);
-    const card=graphAttrs(layer.createDiv({cls:"mg-node mg-kind-"+type+(id===root?" mg-root":"")+(active?" is-selected":"")+(missing?" is-missing":"")}),
+    const card=graphAttrs(layer.createDiv({cls:"mg-node mg-graph-item mg-kind-"+type+(id===root?" mg-root":"")+(missing?" is-missing":"")}),
       {role:"button",tabindex:0,"data-node-id":id,"aria-label":title,"aria-pressed":active,title:title+" · "+info.label});
     cards.set(id,card);
     Object.assign(card.style,{left:p.x+"px",top:p.y+"px",width:w+"px",height:h+"px"});
@@ -298,6 +301,10 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     card.createSpan({cls:"mg-id",text:shortGraphText(missing?id+tr("missingSuffix"):id,Math.max(14,Math.floor((w-24)/6.4)))});
     let pointerType="";
     card.addEventListener("pointerdown",e=>{pointerType=e.pointerType;});
+    card.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch"&&!pan){hover=id;inspect();}});
+    card.addEventListener("pointerleave",()=>{if(hover===id){hover=null;inspect();}});
+    card.addEventListener("focus",()=>{focused=id;hover=null;inspect();});
+    card.addEventListener("blur",()=>{if(focused===id){focused=null;inspect();}});
     card.addEventListener("click",e=>onSelect(id,e));
     card.addEventListener("dblclick",e=>{
       if(pointerType==="touch"||e.button!==0)return;
@@ -312,7 +319,12 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   observer?.observe(holder);observer?.observe(stage);
   updatePanReady();
   holder.addEventListener("scroll",canvas.invalidate,{passive:true});
-  painter.invalidate=canvas.invalidate;
+  painter.select=id=>{
+    if(selected===id)return;
+    cards.get(selected)?.setAttribute("aria-pressed","false");
+    cards.get(id)?.setAttribute("aria-pressed","true");
+    selected=id;inspect();
+  };
   painter.zoomLevel=()=>zoom;
   painter.zoomTo=level=>{
     const next=Math.max(0,Math.min(FOCUS_ZOOM_STEPS.length-1,level));
@@ -332,6 +344,8 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     updatePanReady();canvas.invalidate();
   };
   painter.filter=result=>{
+    if(result===filter)return;
+    filter=result;
     painter.curves=result?curves.filter(e=>result.visible.has(e.a)&&result.visible.has(e.b)):curves;
     for(const [id,card] of cards){
       const shown=!result||result.visible.has(id);
@@ -339,7 +353,9 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
       if(result&&shown)card.setAttribute("data-graph-keyword-role",result.matches.has(id)?"match":"neighbor");
       else card.removeAttribute("data-graph-keyword-role");
     }
-    canvas.invalidate();
+    if(cards.get(hover)?.hidden)hover=null;
+    if(cards.get(focused)?.hidden)focused=null;
+    inspect();canvas.invalidate();
   };
   painter.dispose=()=>{
     finishPan();
@@ -352,7 +368,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     observer?.disconnect();holder.removeEventListener("scroll",canvas.invalidate);canvas.dispose();
   };
   diagramPainters.set(holder,painter);
-  selectDiagram(holder,selected);
+  inspect();canvas.invalidate();
   if(camera){holder.scrollLeft=camera.left;holder.scrollTop=camera.top;}
   else if(!narrow&&holder.clientWidth&&positions.has(root)){
     const p=positions.get(root);

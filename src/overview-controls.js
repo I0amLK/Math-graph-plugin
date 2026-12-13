@@ -1,3 +1,20 @@
+// Search, the reader shortcut and the zoom group belong to one toolbar.
+// Camera actions stay with their renderer: fit a world, or reset card zoom.
+function graphToolbar(parent,tr,{keyword,onKeyword,readerLabel,onRead,onFocus,onStep,onReset,fit=false}){
+  const bar=parent.createDiv({cls:"mg-overview-toolbar"});
+  const search=graphKeywordControl(bar,tr,keyword,onKeyword);
+  const actions=bar.createDiv({cls:"mg-controls mg-view-actions"});
+  const focus=onFocus?button(actions,tr("focusNode"),onFocus):null;
+  if(focus){focus.addClass("mg-focus-current");focus.disabled=true;}
+  button(actions,readerLabel,onRead).addClass("mg-scroll-to-reader");
+  const zoom=graphAttrs(actions.createDiv({cls:"mg-view-zoom"}),{role:"group","aria-label":tr("focusZoom")});
+  const step=(sign,delta,key)=>graphAttrs(button(zoom,sign,()=>onStep(delta)),{"aria-label":tr(key),title:tr(key)});
+  const out=step("−",-1,"focusZoomOut"),plus=step("＋",1,"focusZoomIn");
+  const reset=button(zoom,fit?tr("fitView"):"100%",onReset);
+  if(fit)reset.setAttribute("title",tr("fitViewHelp"));
+  else reset.addClass("mg-zoom-percent");
+  return {bar,search,actions,focus,out,plus,reset};
+}
 function buildBookControls(aside,filters,tr,groups,rankRows,collapsed,handlers){
   const chapters=filters.createEl("details",{cls:"mg-book-chapters"});
   chapters.createEl("summary",{text:tr("bookChapters")});
