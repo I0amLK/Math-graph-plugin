@@ -305,3 +305,26 @@ test("A hidden sibling cannot disable the dependency button on a visible fragmen
   h.fire("pointerover");assert(h.control);h.control.onclick({button:0});
   assert.equal(h.calls[0][0],"A");assert.equal(h.measured,measured);
 });
+
+test("Reading range fill defaults on; its saved toggle preserves geometry and reading buttons",async t=>{
+  const h=await actionFixture(t),anchor=h.pane.children[0],box=anchor.children[0].children[0];
+  const change=enabled=>h.p.updateGraphSettings(s=>({...s,readingRangeFill:enabled}));
+  assert.equal(anchor.dataset.mgFill,"on");
+  await h.toggle(true);h.fire("pointerover");const button=h.control;assert(button);
+  await change(false);assert.equal(h.p.settings.readingRangeFill,false);
+  assert.equal(anchor.dataset.mgFill,"off");assert.equal(h.control,button);
+  const saved=h.p.saveData;h.p.saveData=async()=>{throw Error("disk full");};
+  await assert.rejects(change(true),/disk full/);
+  assert.equal(anchor.dataset.mgFill,"off");assert.equal(h.p.settings.readingRangeFill,false);
+  h.p.saveData=saved;await change(true);assert.equal(anchor.dataset.mgFill,"on");
+  assert.equal(h.control,button);assert.equal(h.pane.children[0].children[0].children[0],box);
+  assert.equal(h.measured,0);assert.equal(h.reads,1);assert.equal(h.pending,0);
+});
+test("Disabling Reading frames removes the fill and remembers its independent setting",async t=>{
+  const h=fixture(t),set=patch=>h.p.updateGraphSettings(s=>({...s,...patch}));
+  h.emit(A);await h.wait();const anchor=h.pane.children[0];assert.equal(anchor.dataset.mgFill,"on");
+  await set({readingRangeFill:false});await set({readingFrames:false});
+  assert.equal(anchor.isConnected,false);assert.equal(h.p.settings.readingRangeFill,false);
+  await set({readingFrames:true});h.emit(A,"second");await h.wait();
+  assert.equal(h.pane.children[0].dataset.mgFill,"off");h.confirm("A",A);
+});

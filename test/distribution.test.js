@@ -16,6 +16,19 @@ test("package metadata describes the single plugin", () => {
   assert.match(manifest.minAppVersion, /^\d+\.\d+\.\d+$/);
   assert.equal(manifest.isDesktopOnly, false);
 });
+test("the npm lock describes this version and no external packages", () => {
+  const pkg = JSON.parse(read("package.json"));
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.deepEqual(Object.keys(lock.packages), [""]);
+  for (const entry of [lock, lock.packages[""]]) {
+    assert.equal(entry.name, pkg.name);
+    assert.equal(entry.version, pkg.version);
+  }
+  for (const entry of [pkg, lock.packages[""]]) {
+    for (const field of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"])
+      assert.deepEqual(entry[field] ?? {}, {}, `Unexpected ${field} in the zero-dependency build`);
+  }
+});
 test("shipped code imports only host modules", () => {
   const js = read("main.js");
   const imports = Array.from(js.matchAll(/\brequire\(([^)]+)\)/g), hit => hit[1]);
