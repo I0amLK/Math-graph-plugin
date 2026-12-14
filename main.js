@@ -2407,11 +2407,16 @@ function connections(index,root,mode,limit=Infinity,max=31){
   const lanes=new Map([...depths.keys()].map(id=>[id,visibleBefore?.has(id)?"before":visibleAfter?.has(id)?"after":"related"]));
   return {depths,edges,capped,cyclic:ready.length!==depths.size,mode,lanes};
 }
-function nodeLegend(el,filters,settings,types){
+function nodeLegend(el,kindsById,hiddenKinds,apply,settings){
   const tr=graphTranslator(settings);
-  const key=el.createDiv({cls:"mg-kind-legend"+(filters?" mg-kind-filters":"")});
-  key.setAttribute("aria-label",filters?tr("kindFilter"):tr("kindLegend"));
-  const actual=filters?.available||types||new Set();
+  const key=el.createDiv({cls:"mg-kind-legend mg-kind-filters"});
+  graphAttrs(key,{role:"group","aria-label":tr("kindFilter")});
+  const actual=new Set(kindsById.values());
+  function change(kind){
+    if(kind==null)hiddenKinds.clear();
+    else if(!hiddenKinds.delete(kind))hiddenKinds.add(kind);
+    apply();sync();
+  }
   const ordered=[
     ...Object.keys(GRAPH_BUILTIN_KINDS).filter(k=>k!=="unknown"&&actual.has(k)),
     ...[...actual].filter(k=>!Object.hasOwn(GRAPH_BUILTIN_KINDS,k)).sort(),
@@ -2420,19 +2425,18 @@ function nodeLegend(el,filters,settings,types){
   const chips=new Map();
   for(const type of ordered){
     const info=nodeKindInfo(type,settings);
-    const item=filters?button(key,"",()=>{filters.toggle(type);sync();}):key.createSpan();
+    const item=button(key,"",()=>change(type));
     item.addClass("mg-kind-label","mg-kind-"+type);
     item.style.setProperty?.("--mg-kind",info.color);
     item.createSpan({cls:"mg-kind-swatch"});
     item.createSpan({text:info.label});
-    if(filters){item.setAttribute("aria-label",info.label);chips.set(type,item);}
+    item.setAttribute("aria-label",info.label);chips.set(type,item);
   }
-  const showAll=filters?button(key,tr("showKinds"),()=>{filters.clear();sync();}):null;
+  const showAll=button(key,tr("showKinds"),()=>change(null));
   function sync(){
-    if(!filters)return;
     let hidden=0;
     for(const [kind,chip] of chips){
-      const visible=filters.visible(kind);
+      const visible=!hiddenKinds.has(kind);
       chip.setAttribute("aria-pressed",String(visible));
       chip.classList.toggle("is-hidden-type",!visible);
       if(!visible)hidden++;
@@ -2705,7 +2709,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   });
   const painter={curves};
   const cards=new Map(),syncNeighbors=graphNeighbors(holder,cards);
-  let inspected=null,hover=null,focused=null,filter=null,scope=null;
+  let inspected=null,hover=null,focused=null,filter=null,scope=null,proofOnly=false;
   function inspect(refresh=false){
     const id=[hover,focused,selected].find(key=>cards.has(key)&&!cards.get(key).hidden)??null;
     if(!refresh&&inspected===id)return;
@@ -2798,11 +2802,11 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     }
     updatePanReady();canvas.invalidate();
   };
-  painter.filter=(result,ids=null)=>{
-    if(result===filter&&scope===ids)return;
-    filter=result;scope=ids;
+  painter.filter=(result,ids=null,onlyProof=!!ids)=>{
+    if(result===filter&&scope===ids&&proofOnly===onlyProof)return;
+    filter=result;scope=ids;proofOnly=onlyProof;
     const visible=id=>(!scope||scope.has(id))&&(!result||result.visible.has(id));
-    painter.curves=result||scope?curves.filter(e=>(!scope||!e.kind)&&visible(e.a)&&visible(e.b)):curves;
+    painter.curves=result||scope?curves.filter(e=>(!proofOnly||!e.kind)&&visible(e.a)&&visible(e.b)):curves;
     for(const [id,card] of cards){
       const shown=visible(id);
       if(card.hidden===shown)card.hidden=!shown;
@@ -3943,7 +3947,7 @@ class NodeGraphSurface {
     this.onExit=onExit;this.exitLabel=exitLabel;this.reader=null;this.holder=null;
     this.closed=false;this.revision=0;this.index=null;
     this.layoutMode=layout==="proof"?"proof":"overview";this.diagramCameras=new Map();this.diagramKey=null;
-    this.diagramQueries=new Map();this.keywordControl=null;
+    this.diagramQueries=new Map();this.keywordControl=null;this.hiddenKinds=new Set();
   }
   rememberDiagram(){
     if(!this.diagramKey||!this.holder)return;
@@ -3989,10 +3993,25 @@ class NodeGraphSurface {
       button(controls,this.previous.length?tr("backFocus"):this.exitLabel||tr("backOverview"),()=>this.back());
     const g=local.graph;
     const filters=content.createDiv({cls:"mg-overview-filters"});
-    nodeLegend(filters,null,settings,new Set([...g.depths.keys()].map(id=>nodeKind(this.index.nodes.get(id),settings))));
+    const showDeps=(this.mode==="before"||this.mode==="all")&&root?.deps.length>30;
+    const kindsById=new Map();
+    for(const id of g.depths.keys())kindsById.set(id,nodeKind(local.nodes.get(id),settings));
+    if(showDeps)for(const id of root.deps)if(!kindsById.has(id))kindsById.set(id,nodeKind(local.nodes.get(id),settings));
+    const kindVisible=id=>!this.hiddenKinds.has(kindsById.get(id));
+    if(this.selected!=null&&!kindVisible(this.selected))this.selected=null;
+    let refreshGraph,refreshDeps,result=null;
+    nodeLegend(filters,kindsById,this.hiddenKinds,()=>{
+      if(!alive())return;
+      const id=this.selected,wasShown=result?.visible.has(id);
+      refreshGraph();refreshDeps?.();
+      if(id!=null&&(!kindVisible(id)||(wasShown&&!result.visible.has(id))))select(null);
+    },settings);
     relationLegend(filters,false,settings);
-    const relationNames=[...new Set(g.edges.map(e=>e[2]||"proof"))].map(kind=>relationshipLabel(kind,settings));
-    content.createEl("p",{text:tr("localSummary",{nodes:g.depths.size,edges:g.edges.length,relations:relationNames.length?tr('relationsSummary',{names:relationNames.join(tr('sepList'))}):''})});
+    const summary=content.createEl("p");
+    const summarize=(nodes,edges)=>{
+      const names=[...new Set(edges.map(e=>e.kind||e[2]||"proof"))].map(kind=>relationshipLabel(kind,settings));
+      summary.textContent=tr("localSummary",{nodes,edges:edges.length,relations:names.length?tr("relationsSummary",{names:names.join(tr("sepList"))}):""});
+    };
     if(this.mode==="related"&&g.edges.length===0)content.createEl("p",{text:tr("noAssociated")});
     if(g.capped) content.createEl("p",{text:tr("localCap")});
     if(g.cyclic) content.createEl("p",{text:tr("cycles"),cls:"mg-warning"});
@@ -4039,7 +4058,7 @@ class NodeGraphSurface {
       for(const [a,b] of g.edges){adjacent.get(a).add(b);adjacent.get(b).add(a);}
       // Only inspect the loaded edges. A node can also have dependencies
       // outside this depth or direction; do not fetch those into the diagram.
-      let result=null,proof=null,scopeIds=null;
+      let proof=null,scopeIds=null,visibleIds=null;
       const prerequisites=id=>{
         if(!proof){
           proof=new Map([...g.depths.keys()].map(key=>[key,{deps:[],near:new Set()}]));
@@ -4050,13 +4069,21 @@ class NodeGraphSurface {
         }
         return proof.get(id).deps;
       };
-      const scopeVisible=id=>scopeIds?scopeIds.has(id):g.depths.has(id);
+      const baseVisible=id=>(scopeIds?scopeIds.has(id):g.depths.has(id))&&kindVisible(id);
       const neighbors=id=>scopeIds?proof.get(id).near:adjacent.get(id);
       const setResult=()=>{
         if(!alive())return;
-        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),scopeVisible,neighbors,keywordSettings.context);
-        this.keywordControl?.setResult(result);diagramPainters.get(this.holder)?.filter(result,scopeIds);
+        // Filtering is a mask on the existing projection. Never prune the
+        // proof traversal itself or treat type masking as a proof-only scope.
+        visibleIds=this.hiddenKinds.size?new Set([...g.depths.keys()].filter(baseVisible)):scopeIds;
+        result=graphKeywordMembership(graphKeywordMatches(keywordIndex,keywordSettings.value),baseVisible,neighbors,keywordSettings.context);
+        this.keywordControl?.setResult(result);
+        const painter=diagramPainters.get(this.holder);
+        if(!painter)return;
+        painter.filter(result,visibleIds,!!scopeIds);
+        summarize(result?.visible.size??visibleIds?.size??g.depths.size,painter.curves);
       };
+      refreshGraph=setResult;
       const getPainter=()=>diagramPainters.get(this.holder);
       const adjustZoom=offset=>{
         const p=getPainter();
@@ -4087,7 +4114,7 @@ class NodeGraphSurface {
         const prior=restoringCamera??this.diagramCameras.get(this.diagramKey);
         restoringCamera=null;
         this.holder=renderDiagram(canvas,local,g,this.selected,select,(id,fromDouble)=>this.focusNode(id,fromDouble),this.layoutMode,prior,adjacent,neighbors);
-        if(result||scopeIds)getPainter()?.filter(result,scopeIds);
+        if(result||visibleIds)getPainter()?.filter(result,visibleIds,!!scopeIds);
         syncZoom();
       };
       layoutSelect(actions,tr,this.layoutMode,value=>{
@@ -4100,8 +4127,8 @@ class NodeGraphSurface {
     } else {
       button(controls,tr("readText"),read).addClass("mg-scroll-to-reader");
       canvas.createEl("p",{text:tr("tooDense")});
-      const ids=[...g.depths.keys()], list=canvas.createDiv(), nav=canvas.createDiv({cls:"mg-controls"});
-      let page=0;
+      const list=canvas.createDiv(), nav=canvas.createDiv({cls:"mg-controls"});
+      let ids,page;
       const paginate=()=>{
         list.empty(); nav.empty();
         const size=40,pages=Math.ceil(ids.length/size);
@@ -4110,29 +4137,38 @@ class NodeGraphSurface {
           button(row,(n?.title||id)+tr("depthSuffix",{depth:g.depths.get(id)}),()=>select(id));
         }
         if(page>0) button(nav,tr("previousPage"),()=>{page--;paginate();});
-        nav.createSpan({text:`${page+1} / ${pages}`});
+        if(pages)nav.createSpan({text:`${page+1} / ${pages}`});
         if(page+1<pages) button(nav,tr("nextPage"),()=>{page++;paginate();});
       };
-      paginate();
+      refreshGraph=()=>{
+        ids=[...g.depths.keys()].filter(kindVisible);page=0;paginate();
+        summarize(ids.length,g.edges.filter(([a,b])=>kindVisible(a)&&kindVisible(b)));
+      };
+      refreshGraph();
     }
     show(restore?.readTop);
-    if((this.mode==="before"||this.mode==="all")&&root?.deps.length>30){
+    if(showDeps){
       const details=graphCol.createEl("details");
-      details.createEl("summary",{text:tr("dependenciesTitle",{count:root.deps.length})});
+      const heading=details.createEl("summary");
       const group=details.createDiv(), nav=details.createDiv({cls:"mg-controls"});
-      let page=0;
+      let page,deps;
       const build=()=>{
         group.empty();nav.empty();
-        const pages=Math.ceil(root.deps.length/20);
-        for(const id of root.deps.slice(page*20,(page+1)*20)){
+        const pages=Math.ceil(deps.length/20);
+        for(const id of deps.slice(page*20,(page+1)*20)){
           const node=this.index.nodes.get(id);
           button(group.createDiv({cls:"mg-controls"}),node?.title||id,()=>select(id));
         }
         if(page>0) button(nav,tr("previousDependencies"),()=>{page--;build();});
-        nav.createSpan({text:`${page+1} / ${pages}`});
+        if(pages)nav.createSpan({text:`${page+1} / ${pages}`});
         if(page+1<pages) button(nav,tr("nextDependencies"),()=>{page++;build();});
       };
-      build();
+      refreshDeps=()=>{
+        deps=this.hiddenKinds.size?root.deps.filter(kindVisible):root.deps;
+        heading.textContent=tr("dependenciesTitle",{count:deps.length});
+        page=0;build();
+      };
+      refreshDeps();
     }
     if(this.index.errors.length) {
       const details=content.createEl("details");
@@ -5964,17 +6000,12 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const filters=pane.createDiv({cls:"mg-overview-filters"});
   pane.insertBefore(filters,shell);
   if(!grouped){
-    syncKinds=nodeLegend(filters,{
-      available:new Set(kindsById.values()),
-      visible:kind=>!hiddenKinds.has(kind),
-      toggle:kind=>{
-        stopOverviewMotion();clearArrangeUndo();
-        if(hiddenKinds.has(kind))hiddenKinds.delete(kind);else hiddenKinds.add(kind);
-        bookControls?.syncTypes();updateVisibility();
-        if(pinned&&!baseNodeVisible(pinned))resetSelection();
-        else highlight(selected||pinned);
-      },
-      clear:()=>{stopOverviewMotion();if(hiddenKinds.size){clearArrangeUndo();hiddenKinds.clear();bookControls?.syncTypes();}updateVisibility();highlight(selected||pinned);}
+    syncKinds=nodeLegend(filters,kindsById,hiddenKinds,()=>{
+      stopOverviewMotion();clearArrangeUndo();
+      const wasShown=keyword?.visible.has(pinned);
+      bookControls?.syncTypes();updateVisibility();
+      if(pinned&&(!baseNodeVisible(pinned)||(wasShown&&!keyword.visible.has(pinned))))resetSelection();
+      else highlight(selected||pinned);
     },settings);
     relationLegend(filters,cross,settings);
   }else{

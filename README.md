@@ -139,6 +139,8 @@ The sample already has `paper_id: demo-dinner-at-seven`. You don’t need this p
 
 </details>
 
+In a theorem or result graph, click a node type such as **Definition** to hide those nodes and their connecting lines. Click it again to show them. This is a display filter; it does not change the saved relationships.
+
 In a result graph, select a node and choose **Dependencies only** to follow its direct and indirect proof prerequisites within the current graph. The node positions and zoom stay in place, and auxiliary references are not included. Clicking blank space clears the selected node and its reading panel without changing which part of the graph is shown. Choose **Full graph** to restore the original view.
 
 Choose **Graph → Node dependencies in this note…** to see a result’s direct prerequisites. A single valid node opens directly. If there are several, choose by title and ID. This menu works even when the reading frames are off.
