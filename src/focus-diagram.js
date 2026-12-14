@@ -262,7 +262,7 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
   });
   const painter={curves};
   const cards=new Map(),syncNeighbors=graphNeighbors(holder,cards);
-  let inspected=null,hover=null,focused=null,filter=null,scope=null;
+  let inspected=null,hover=null,focused=null,filter=null,scope=null,proofOnly=false;
   function inspect(refresh=false){
     const id=[hover,focused,selected].find(key=>cards.has(key)&&!cards.get(key).hidden)??null;
     if(!refresh&&inspected===id)return;
@@ -355,11 +355,11 @@ function renderDiagram(container,index,graph,selected,onSelect,onFocus,layoutMod
     }
     updatePanReady();canvas.invalidate();
   };
-  painter.filter=(result,ids=null)=>{
-    if(result===filter&&scope===ids)return;
-    filter=result;scope=ids;
+  painter.filter=(result,ids=null,onlyProof=!!ids)=>{
+    if(result===filter&&scope===ids&&proofOnly===onlyProof)return;
+    filter=result;scope=ids;proofOnly=onlyProof;
     const visible=id=>(!scope||scope.has(id))&&(!result||result.visible.has(id));
-    painter.curves=result||scope?curves.filter(e=>(!scope||!e.kind)&&visible(e.a)&&visible(e.b)):curves;
+    painter.curves=result||scope?curves.filter(e=>(!proofOnly||!e.kind)&&visible(e.a)&&visible(e.b)):curves;
     for(const [id,card] of cards){
       const shown=visible(id);
       if(card.hidden===shown)card.hidden=!shown;

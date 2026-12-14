@@ -277,11 +277,16 @@ function connections(index,root,mode,limit=Infinity,max=31){
   const lanes=new Map([...depths.keys()].map(id=>[id,visibleBefore?.has(id)?"before":visibleAfter?.has(id)?"after":"related"]));
   return {depths,edges,capped,cyclic:ready.length!==depths.size,mode,lanes};
 }
-function nodeLegend(el,filters,settings,types){
+function nodeLegend(el,kindsById,hiddenKinds,apply,settings){
   const tr=graphTranslator(settings);
-  const key=el.createDiv({cls:"mg-kind-legend"+(filters?" mg-kind-filters":"")});
-  key.setAttribute("aria-label",filters?tr("kindFilter"):tr("kindLegend"));
-  const actual=filters?.available||types||new Set();
+  const key=el.createDiv({cls:"mg-kind-legend mg-kind-filters"});
+  graphAttrs(key,{role:"group","aria-label":tr("kindFilter")});
+  const actual=new Set(kindsById.values());
+  function change(kind){
+    if(kind==null)hiddenKinds.clear();
+    else if(!hiddenKinds.delete(kind))hiddenKinds.add(kind);
+    apply();sync();
+  }
   const ordered=[
     ...Object.keys(GRAPH_BUILTIN_KINDS).filter(k=>k!=="unknown"&&actual.has(k)),
     ...[...actual].filter(k=>!Object.hasOwn(GRAPH_BUILTIN_KINDS,k)).sort(),
@@ -290,19 +295,18 @@ function nodeLegend(el,filters,settings,types){
   const chips=new Map();
   for(const type of ordered){
     const info=nodeKindInfo(type,settings);
-    const item=filters?button(key,"",()=>{filters.toggle(type);sync();}):key.createSpan();
+    const item=button(key,"",()=>change(type));
     item.addClass("mg-kind-label","mg-kind-"+type);
     item.style.setProperty?.("--mg-kind",info.color);
     item.createSpan({cls:"mg-kind-swatch"});
     item.createSpan({text:info.label});
-    if(filters){item.setAttribute("aria-label",info.label);chips.set(type,item);}
+    item.setAttribute("aria-label",info.label);chips.set(type,item);
   }
-  const showAll=filters?button(key,tr("showKinds"),()=>{filters.clear();sync();}):null;
+  const showAll=button(key,tr("showKinds"),()=>change(null));
   function sync(){
-    if(!filters)return;
     let hidden=0;
     for(const [kind,chip] of chips){
-      const visible=filters.visible(kind);
+      const visible=!hiddenKinds.has(kind);
       chip.setAttribute("aria-pressed",String(visible));
       chip.classList.toggle("is-hidden-type",!visible);
       if(!visible)hidden++;

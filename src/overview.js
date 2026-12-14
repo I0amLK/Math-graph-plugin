@@ -674,17 +674,12 @@ function mountGraphOverview(app,el,ctx,request,getIndex,settings,projection){
   const filters=pane.createDiv({cls:"mg-overview-filters"});
   pane.insertBefore(filters,shell);
   if(!grouped){
-    syncKinds=nodeLegend(filters,{
-      available:new Set(kindsById.values()),
-      visible:kind=>!hiddenKinds.has(kind),
-      toggle:kind=>{
-        stopOverviewMotion();clearArrangeUndo();
-        if(hiddenKinds.has(kind))hiddenKinds.delete(kind);else hiddenKinds.add(kind);
-        bookControls?.syncTypes();updateVisibility();
-        if(pinned&&!baseNodeVisible(pinned))resetSelection();
-        else highlight(selected||pinned);
-      },
-      clear:()=>{stopOverviewMotion();if(hiddenKinds.size){clearArrangeUndo();hiddenKinds.clear();bookControls?.syncTypes();}updateVisibility();highlight(selected||pinned);}
+    syncKinds=nodeLegend(filters,kindsById,hiddenKinds,()=>{
+      stopOverviewMotion();clearArrangeUndo();
+      const wasShown=keyword?.visible.has(pinned);
+      bookControls?.syncTypes();updateVisibility();
+      if(pinned&&(!baseNodeVisible(pinned)||(wasShown&&!keyword.visible.has(pinned))))resetSelection();
+      else highlight(selected||pinned);
     },settings);
     relationLegend(filters,cross,settings);
   }else{
