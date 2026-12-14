@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.5
+
+- In theorem and result graphs, click a node type to hide or show its nodes and connecting lines, just as in the overview graphs.
+- Remove the `:has()` selector from Reading view range fills while keeping decoration state scoped to each view. Note markers, graph data, and user settings are unchanged.
+
 ## 0.8.4
 
 - Reading view now uses each node type’s color for the outline and a subtle fill. The fill is on by default. Turn off **Show range fill in Reading view** for outlines only, or **Show range frames in Reading view** to hide both. Editor frames stay gray.

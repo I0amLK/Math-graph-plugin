@@ -376,11 +376,11 @@
 /* Keep the native sizer untouched. Only our sibling ink shares the
    preview stacking context: the fill goes below text, the border above.
    The outline-only setting restores the original stacking order. */
-@supports (color: color-mix(in srgb, black, transparent)) and selector(:has(> .mg-reading-range-anchor[data-mg-fill="on"])) {
+@supports (color: color-mix(in srgb, black, transparent)) and selector(:where(.mg-reading-fill-active)) {
   @media (prefers-contrast: no-preference) and (forced-colors: none) {
-    .markdown-preview-view:has(> .mg-reading-range-anchor[data-mg-fill="on"]) { isolation: isolate }
-    .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"],
-    .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"] :is(.mg-reading-range-layer,.mg-reading-range-frame) {
+    .markdown-preview-view.mg-reading-fill-active:not(:empty) { isolation: isolate }
+    .markdown-preview-view:where(.mg-reading-fill-active) > .mg-reading-range-anchor[data-mg-fill="on"],
+    .markdown-preview-view:where(.mg-reading-fill-active) > .mg-reading-range-anchor[data-mg-fill="on"] :is(.mg-reading-range-layer,.mg-reading-range-frame) {
       z-index: auto; transform: none; isolation: auto; opacity: 1;
       filter: none; contain: none; will-change: auto; mix-blend-mode: normal;
       /* A theme can stack or clip the ink even with transform: none. */
@@ -388,8 +388,8 @@
       animation: none; clip-path: none; mask: none; backdrop-filter: none;
       content-visibility: visible;
     }
-    .theme-dark .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"] { --mg-reading-tint: 11% }
-    .markdown-preview-view > .mg-reading-range-anchor[data-mg-fill="on"] .mg-reading-range-frame::before {
+    .theme-dark .markdown-preview-view:where(.mg-reading-fill-active) > .mg-reading-range-anchor[data-mg-fill="on"] { --mg-reading-tint: 11% }
+    .markdown-preview-view:where(.mg-reading-fill-active) > .mg-reading-range-anchor[data-mg-fill="on"] .mg-reading-range-frame::before {
       content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
       border-radius: inherit;
       background: var(--mg-reading-range-fill, color-mix(in srgb, var(--mg-reading-range-ink) var(--mg-reading-tint, 7%), transparent));

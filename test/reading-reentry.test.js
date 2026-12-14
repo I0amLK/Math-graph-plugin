@@ -328,3 +328,98 @@ test("Disabling Reading frames removes the fill and remembers its independent se
   await set({readingFrames:true});h.emit(A,"second");await h.wait();
   assert.equal(h.pane.children[0].dataset.mgFill,"off");h.confirm("A",A);
 });
+
+// Exercise the registered postprocessor and native-child cleanup path. Deliver
+// childList records explicitly, before any queued animation frame is run.
+function fillFixture(t){
+  const h=fixture(t),{doc}=h,observers=[];
+  doc.defaultView.MutationObserver=class {
+    targets=new Set();
+    constructor(notify){this.notify=notify;observers.push(this);}
+    observe(target,opts){assert.deepEqual(opts,{childList:true});this.targets.add(target);}
+    disconnect(){this.targets.clear();}
+  };
+  const host=()=>{
+    const el=doc.createElement(),classes=new Set(["markdown-preview-view"]);
+    el.classList={contains:name=>classes.has(name),add:name=>classes.add(name),remove:name=>classes.delete(name)};
+    return el;
+  };
+  const active=el=>el.classList.contains("mg-reading-fill-active");
+  const deliver=(target,removedNodes=[],addedNodes=[])=>{
+    for(const o of observers)if(o.targets.has(target))o.notify([{target,removedNodes,addedNodes}]);
+  };
+  const mount=async(pane,id)=>{
+    const root=doc.createElement(),frag=doc.createElement();
+    const move=dest=>{root.parentElement=root.parentNode=dest;};
+    move(pane);
+    frag.parentNode=root;
+    root.contains=x=>x===frag||x===root;
+    frag.closest=root.closest=name=>name===".markdown-preview-sizer"?root:
+      name===".markdown-preview-view"?root.parentElement:null;
+    let anchor,lookups=0;
+    root.after=x=>{
+      anchor=x;x.parentNode=x.parentElement=root.parentElement;
+      x.remove=()=>{x.parentNode=x.parentElement=null;x.isConnected=false;};
+    };
+    const emit=()=>h.emit(()=>{lookups++;return A;},id,frag);
+    emit();await h.wait();
+    const child=h.children.at(-1);
+    return {root,frag,move,emit,close:()=>child.onunload(),get anchor(){return anchor;},get lookups(){return lookups;}};
+  };
+  t.after(()=>assert(observers.every(o=>!o.targets.size)));
+  return {h,host,mount,active,deliver,observers};
+}
+
+test("A lost Reading anchor releases isolation before paint; unrelated siblings do no work",async t=>{
+  const {h,host,mount,active,deliver,observers}=fillFixture(t),pane=host(),p=await mount(pane,"one");
+  assert.equal(observers.length,1);
+  assert.deepEqual([...observers[0].targets],[p.root,pane]);
+  assert(active(pane));
+  const {anchor,lookups}=p,noise=h.doc.createElement();
+  noise.className="mg-reading-range-anchor";noise.dataset.mgFill="on";
+  for(let i=0;i<40;i++)deliver(pane,[noise],[noise]);
+  assert(active(pane));
+  anchor.remove();deliver(pane,[anchor]);
+  assert(!active(pane));assert.equal(h.pending,0);
+  assert.equal(h.reads,1);assert.equal(p.lookups,lookups);
+  anchor.parentElement=anchor.parentNode=pane;anchor.isConnected=true;
+  deliver(pane,[],[anchor]);assert(active(pane));assert.equal(h.pending,0);
+  anchor.remove();deliver(pane,[anchor]);p.emit();await h.wait();
+  assert(active(pane));assert.notEqual(p.anchor,anchor);
+  const delayed=observers[0];p.close();assert(!active(pane));
+  delayed.notify([{target:pane,addedNodes:[anchor],removedNodes:[]}]);assert(!active(pane));
+});
+
+test("Split Reading panes and overlapping sizers release only their own fill",async t=>{
+  const {h,host,mount,active,deliver}=fillFixture(t),left=host(),right=host();
+  const old=await mount(left,"old"),next=await mount(left,"next"),other=await mount(right,"other");
+  old.close();assert(active(left)&&active(right));
+  const toggle=on=>h.p.updateGraphSettings(s=>({...s,readingRangeFill:on}));
+  await toggle(false);assert(!active(left)&&!active(right));
+  await toggle(true);assert(active(left)&&active(right));
+  next.anchor.remove();deliver(left,[next.anchor]);assert(!active(left)&&active(right));
+  next.close();other.close();assert(!active(left)&&!active(right));
+});
+
+test("Moving the sizer migrates its direct preview observation without duplicating it",async t=>{
+  const {h,host,mount,active,deliver,observers}=fillFixture(t),left=host(),right=host();
+  const p=await mount(left,"move"),{root,anchor}=p;
+  p.move(right);anchor.parentElement=anchor.parentNode=right;
+  deliver(left,[root,anchor]);
+  assert(!active(left)&&active(right));assert.equal(h.pending,0);
+  assert.equal(observers.length,1);assert.deepEqual([...observers[0].targets],[root,right]);
+  const wrapper=host();wrapper.classList.remove("markdown-preview-view");
+  p.move(wrapper);anchor.parentElement=anchor.parentNode=wrapper;
+  deliver(right,[root,anchor]);
+  assert(!active(right)&&!active(wrapper));assert.deepEqual([...observers[0].targets],[root]);
+  p.move(right);anchor.parentElement=anchor.parentNode=right;p.emit();await h.wait();
+  assert(active(right));assert.deepEqual([...observers[0].targets],[root,right]);
+  right.classList.remove("mg-reading-fill-active");p.emit();await h.wait();
+  assert(active(right));
+  root.isConnected=false;p.move(null);deliver(right,[root]);
+  assert(!active(right));assert.equal(observers[0].targets.size,2);
+  root.isConnected=true;p.move(right);deliver(right,[],[root]);
+  assert(active(right));assert.equal(p.anchor,anchor);assert.equal(h.pending,0);
+  root.isConnected=false;p.move(null);deliver(right,[root]);
+  p.close();assert(!active(right));assert(!observers[0].targets.size);
+});

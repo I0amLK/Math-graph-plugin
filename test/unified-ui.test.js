@@ -195,3 +195,106 @@ test("blank hit test clips far straight edges before path allocation, keeps curv
   assert(!tap([{start:[100,100],curves:[[0,0,0,0,100,100]],end:[100,100],nx:1,ny:0}]));
   assert.equal(curves,1);assert.equal(restored,2);
 });
+
+// A type is a visibility mask, not an edit to the prerequisite graph.
+function kindFixture(ids,edges,kinds,rootDeps){
+  const nodes=new Map(ids.map(id=>[id,{id,title:id,kind:kinds[id]||"lemma",deps:id===ids[0]?rootDeps:[]}]));
+  const depths=new Map(ids.map((id,i)=>[id,i===0?0:1]));
+  const local={nodes,graph:{depths,edges,mode:"all"},settings:{language:"en"},errors:[]};
+  const el=new El();
+  let reads=0;
+  const view=new NodeGraphSurface({},async()=>{reads++;return null;},ids[0],el);
+  const all=()=>[...el.descendants()];
+  const chip=name=>all().find(c=>c.classList.has("mg-kind-label")&&c.attrs["aria-label"]===name);
+  const card=id=>all().find(c=>c.attrs["data-node-id"]===id);
+  const named=text=>all().find(c=>c.textContent===text);
+  return {view,local,all,chip,card,named,get reads(){return reads;}};
+}
+
+test("Theorem type filters keep the camera and only remove edges incident to hidden endpoints",async()=>{
+  const h=kindFixture(["T","D","L","S","X"],[["T","D"],["T","L"],["L","S"],["T","S","related"],["T","X","related"]],
+    {T:"theorem",D:"definition",L:"definition"},["D","L"]);
+  const {view,local,chip,card,named,all}=h;
+  await view.draw(null,local);
+  const holder=view.holder,p=diagramPainters.get(holder);
+  const visible=()=>[...local.graph.depths.keys()].filter(id=>!card(id).hidden).join("");
+  const edges=()=>p.curves.map(e=>[e.a,e.b,e.kind]);
+  p.zoomTo(3);holder.scrollLeft=17;holder.scrollTop=19;
+  const original=edges(),before=h.reads;
+  const def=chip("Definition");
+  assert.equal(all().find(c=>c.classList.has("mg-kind-legend")).attrs.role,"group");
+  assert.equal(def.attrs["aria-pressed"],"true");
+  def.events.click();assert.equal(def.attrs["aria-pressed"],"false");assert.equal(visible(),"TSX");
+  assert.deepEqual(edges(),[["T","S","related"],["T","X","related"]]);
+  assert(!card("D").classList.has("mg-near"));assert(card("X").classList.has("mg-near"));
+  assert.equal(view.holder,holder);assert.equal(h.reads,before);
+  assert.deepEqual([p.zoomLevel(),holder.scrollLeft,holder.scrollTop],[3,17,19]);
+  named("Show all types").events.click();assert.deepEqual(edges(),original);
+  card("D").events.click({type:"click",detail:1});assert.equal(view.selected,"D");
+  def.events.click();assert.equal(view.selected,null);
+  assert(all().find(n=>n.classList.has("mg-detail")).hidden);
+  assert.equal(card("D").attrs["aria-pressed"],"false");
+  def.events.click();assert.equal(view.selected,null);assert.equal(visible(),"TDLSX");
+  view.dispose();
+});
+
+test("Theorem type filters compose with search and dependency scope, including a hidden root",async()=>{
+  const h=kindFixture(["T","D","S","X"],[["T","D"],["D","S"],["T","S","related"],["T","X","related"]],
+    {T:"theorem",D:"definition"},["D"]);
+  const {view,local,chip,card,named,all}=h;
+  await view.draw(null,local);
+  const p=diagramPainters.get(view.holder);
+  const visible=()=>[...local.graph.depths.keys()].filter(id=>!card(id).hidden).join("");
+  const input=all().find(c=>c.type==="search");
+  const search=value=>{input.value=value;input.events.keydown({key:"Enter",preventDefault:noop});};
+  const before=h.reads;
+  named("Dependencies only").events.click();
+  chip("Definition").events.click();assert.equal(visible(),"TS");assert.equal(p.curves.length,0);
+  assert(!card("S").classList.has("mg-near"),"no synthetic edge through a hidden prerequisite");
+  search("D");assert.equal(visible(),"");
+  search("T");assert.equal(visible(),"T");
+  search("");chip("Theorem").events.click();assert.equal(visible(),"S");
+  assert.equal(view.selected,null);assert.equal(view.scopeRoot,"T");
+  named("Show all types").events.click();assert.equal(visible(),"TDS");assert.equal(p.curves.length,2);
+  assert.equal(h.reads,before);assert.equal(view.selected,null);
+  view.dispose();
+});
+
+test("Type changes clear a selected search neighbor only when it disappears",async()=>{
+  const {view,local,chip,card,all}=kindFixture(["T","D","S","X"],[["T","D"],["D","S"],["T","X"]],
+    {T:"theorem",D:"definition"},["D","X"]);
+  await view.draw(null,local);
+  const input=all().find(c=>c.type==="search");
+  const search=value=>{input.value=value;input.events.keydown({key:"Enter",preventDefault:noop});};
+  search("D");assert(!card("S").hidden);
+  card("S").events.click({type:"click",detail:1});assert.equal(view.selected,"S");
+  search("X");assert(card("S").hidden);assert.equal(view.selected,"S");
+  chip("Definition").events.click();assert.equal(view.selected,"S","already absent before toggling");
+  chip("Definition").events.click();search("D");assert(!card("S").hidden);
+  chip("Definition").events.click();assert(card("S").hidden);assert.equal(view.selected,null);
+  assert(all().find(n=>n.classList.has("mg-detail")).hidden);
+  assert.equal(card("S").attrs["aria-pressed"],"false");
+  chip("Definition").events.click();assert.equal(view.selected,null);assert(!card("S").hidden);
+  view.dispose();
+});
+
+test("Dense theorem lists and overflow prerequisites filter before pagination, including zero results",async()=>{
+  const ids=Array.from({length:31},(_,i)=>"N"+i),edges=[];
+  for(const [i,a] of ids.entries())for(const b of ids.slice(i+1))edges.push([a,b]);
+  const kinds=Object.fromEntries(ids.slice(1,11).map(id=>[id,"definition"]));
+  const h=kindFixture(ids,edges,kinds,[...ids.slice(1),"extra"]);
+  const {view,local,chip,named,all}=h;
+  local.nodes.set("extra",{id:"extra",kind:"definition",title:"Extra",deps:[]});
+  await view.draw(null,local);
+  assert(!view.holder);assert(named("N1 · Level 1"));assert(named("Direct dependencies (31)"));
+  named("Next dependencies").events.click();assert(named("Extra"));
+  named("Extra").events.click();assert.equal(view.selected,"extra");
+  const before=h.reads;
+  chip("Definition").events.click();assert.equal(view.selected,null);
+  assert(!named("N1 · Level 1"));assert(!named("Extra"));assert(named("Direct dependencies (20)"));assert(named("1 / 1"));
+  assert(all().some(c=>c.textContent.startsWith("Nodes: 21. Edges: 210.")));
+  chip("Lemma").events.click();assert(!named("1 / 0"));assert(named("Direct dependencies (0)"));
+  assert(all().some(c=>c.textContent.startsWith("Nodes: 0. Edges: 0.")));
+  named("Show all types").events.click();assert(named("N1 · Level 1"));assert(named("Direct dependencies (31)"));
+  assert.equal(h.reads,before);view.dispose();
+});
