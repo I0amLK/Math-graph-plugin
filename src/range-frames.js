@@ -662,14 +662,34 @@ function newReadingSession(shared){
     }};
     for(const [el,name,fn] of events)el.addEventListener(name,fn);
   }
-  function syncFill(anchor){
+  // Old and new sizers can briefly share a preview. Only count the
+  // anchors owned by this session, not matching elements from the theme.
+  const fillClass="mg-reading-fill-active",fills=new WeakMap();
+  function syncFill(page){
+    const {anchor,fillHost:old,mountHost}=page;
     const fill=plugin.settings.readingRangeFill===false?"off":"on";
-    if(anchor.dataset.mgFill!==fill)anchor.dataset.mgFill=fill;
+    if(anchor&&anchor.dataset.mgFill!==fill)anchor.dataset.mgFill=fill;
+    const host=fill==="on"&&mountHost&&mountHost===page.root.parentElement&&
+      anchor?.parentElement===mountHost?mountHost:null;
+    if(old!==host){
+      if(old){
+        const count=fills.get(old)-1;
+        if(count)fills.set(old,count);
+        else{fills.delete(old);old.classList.remove(fillClass);}
+      }
+      page.fillHost=host;
+      if(host)fills.set(host,(fills.get(host)||0)+1);
+    }
+    if(host&&!host.classList.contains(fillClass))host.classList.add(fillClass);
+  }
+  function removeInkLayer(page){
+    page.anchor?.remove();page.anchor=null;page.layer=null;
+    syncFill(page);
   }
   function refreshSettings(){
     refreshPalette();
     for(const channel of sources.values())for(const page of channel.pages){
-      if(page.anchor)syncFill(page.anchor);
+      if(page.anchor)syncFill(page);
       syncAction(page);
     }
   }
@@ -679,8 +699,8 @@ function newReadingSession(shared){
     if(page.raf!==null)win.cancelAnimationFrame(page.raf);
     page.raf=null;page.probes=null;page.lastPaint=null;
     page.observer?.disconnect();page.observer=null;
-    page.mounts?.disconnect();page.mounts=null;page.mountCtx=null;
-    page.anchor?.remove();page.anchor=null;page.layer=null;
+    page.mounts?.disconnect();page.mounts=null;page.mountHost=null;page.mountCtx=null;
+    removeInkLayer(page);
     page.releaseMirror?.();page.releaseMirror=null;
     leave(page);
   }
@@ -730,10 +750,15 @@ function newReadingSession(shared){
     page.probes=null;page.lastPaint=null;
     const parts=[],measurements=new WeakMap();
     if(!page.index||page.proposal?.hot){page.action?.hide();page.layer?.replaceChildren();return;}
+    // An intervening wrapper is not a preview. Reacquire only on a
+    // regular paint when the sizer has become a direct child again.
+    if(page.anchor&&page.mounts&&page.mountHost!==root.parentElement){
+      watchHost(page);syncFill(page);
+    }
     // The native host may preserve the sizer but replace its siblings.
     if(page.layer&&(!page.layer.isConnected||page.anchor?.parentNode!==root.parentNode)){
-      page.anchor?.remove();page.anchor=null;page.layer=null;
-    }
+      removeInkLayer(page);
+    }else if(page.fillHost&&!page.fillHost.classList.contains(fillClass))syncFill(page);
     const layout=probes&&lastPaint?.canProbe?geometry(page):null;
     if(layout&&layout.stamp===lastPaint.bounds.stamp&&root.ownerDocument.fonts?.status!=="loading"){
       let same=true;
@@ -760,12 +785,14 @@ function newReadingSession(shared){
       page.anchor=root.ownerDocument.createElement("div");
       page.anchor.className="mg-reading-range-anchor";
       page.anchor.style.cssText=palette;
-      syncFill(page.anchor);
       page.anchor.setAttribute("aria-hidden","true");
       page.layer=root.ownerDocument.createElement("div");
       page.layer.className="mg-reading-range-layer";
       page.anchor.appendChild(page.layer);
       root.after(page.anchor);
+      // Start after our own insertion; no extra delivery on first paint.
+      if(page.mounts&&!page.mountHost)watchHost(page);
+      syncFill(page);
     }
     if(plugin.settings.readingDependencyButton===true)syncAction(page);
     const bounds=layout||geometry(page);
@@ -1189,23 +1216,60 @@ function newReadingSession(shared){
     if(missing.size)for(const page of channel.pages)
       if(page.index)suppress(page,r=>missing.has(r.id));
   }
+  function watchHost(page){
+    const {root,mounts}=page;
+    const host=root.parentElement;
+    // Rebind the same observer if the live sizer moves to a new preview.
+    if(page.mountHost){
+      mounts.disconnect();
+      mounts.observe(root,{childList:true});
+      // An unchanged geometry probe may skip the normal paint-time binding.
+      if(page.action){
+        if(page.anchor?.parentElement===host)syncAction(page);
+        else page.action.dispose();
+      }
+    }
+    page.mountHost=host?.classList.contains("markdown-preview-view")?host:null;
+    if(page.mountHost)mounts.observe(page.mountHost,{childList:true});
+  }
   function watchMounts(page){
     if(page.mounts||typeof page.win.MutationObserver!=="function")return;
     const {root}=page;
     const observer=new page.win.MutationObserver(records=>{
       if(!live||page.mounts!==observer||parents.get(root)!==page)return;
-      if(!root.isConnected){retire(page);return;}
-      for(const record of records)for(const node of record.addedNodes){
-        if(node.nodeType!==1||node.parentNode!==root||page.owners.has(node))continue;
-        const ctx=deferred.get(node)||page.mountCtx;
-        if(!ctx||ctx.sourcePath!==page.path||(typeof ctx.docId==="string"?ctx.docId:null)!==page.docId)continue;
-        // A recycled native element is not evidence of a valid mapping.
-        // Resolve it against the same verified source before admitting it.
-        let info;
-        try{info=ctx.getSectionInfo(node);}catch{continue;}
-        if(!info||info.text!==page.source||page.quarantine)continue;
-        pending.delete(node);deferred.delete(node);
-        process(node,ctx,info);
+      // The host may temporarily park the sizer in a fragment. A sibling
+      // change alone must not retire its section owners or cancel a remount.
+      if(!root.isConnected&&records.some(r=>r.target===root)){retire(page);return;}
+      if(page.mountHost&&root.isConnected&&page.mountHost!==root.parentElement){
+        watchHost(page);
+        if(page.anchor&&page.anchor.parentElement!==root.parentElement)removeInkLayer(page);
+        else syncFill(page);
+      }
+      // A host may remove only the ink sibling, without reprocessing a
+      // single section. Release isolation before paint, without repainting.
+      for(const record of records){
+        if(record.target!==root){
+          const {anchor}=page;
+          if(record.target===page.mountHost&&anchor&&
+             (Array.prototype.includes.call(record.removedNodes,anchor)||Array.prototype.includes.call(record.addedNodes,anchor)||
+              Array.prototype.includes.call(record.removedNodes,root)||Array.prototype.includes.call(record.addedNodes,root))){
+            if(!anchor.isConnected||!root.isConnected)page.action?.hide();
+            syncFill(page);
+          }
+          continue;
+        }
+        for(const node of record.addedNodes){
+          if(node.nodeType!==1||node.parentNode!==root||page.owners.has(node))continue;
+          const ctx=deferred.get(node)||page.mountCtx;
+          if(!ctx||ctx.sourcePath!==page.path||(typeof ctx.docId==="string"?ctx.docId:null)!==page.docId)continue;
+          // A recycled native element is not evidence of a valid mapping.
+          // Resolve it against the same verified source before admitting it.
+          let info;
+          try{info=ctx.getSectionInfo(node);}catch{continue;}
+          if(!info||info.text!==page.source||page.quarantine)continue;
+          pending.delete(node);deferred.delete(node);
+          process(node,ctx,info);
+        }
       }
     });
     observer.observe(root,{childList:true});
